@@ -17,8 +17,8 @@
 APT Proxy 是一个轻量级、高性能的包管理器缓存代理。它通过在本地缓存常用软件包来加速下载，大幅减少后续安装的下载时间。无论你是管理多台服务器、构建 Docker 镜像，还是在带宽受限的环境中工作，APT Proxy 都能帮你节省时间和带宽。
 
 本文是项目入口。最新记录的发布版本为
-[v0.20.1](https://github.com/soulteary/apt-proxy/releases/tag/v0.20.1)，
-升级旧部署时请阅读[升级说明](docs/releases/v0.20.0.zh-CN.md)。
+[v0.20.2](https://github.com/soulteary/apt-proxy/releases/tag/v0.20.2)，
+升级旧部署时请阅读[升级说明](docs/releases/v0.20.2.zh-CN.md)。
 
 ### 核心特性
 
@@ -46,7 +46,7 @@ macOS（`amd64`、`arm64`）。发布产物包括二进制归档、Linux `.deb`/
 Docker Hub 与 GHCR 提供 `linux/amd64`、`linux/arm64`、`linux/arm/v7` 镜像。
 ARMv6 提供二进制归档和 Linux 安装包，未提供容器镜像。
 
-v0.19.4 的[发布验证](https://github.com/soulteary/apt-proxy/actions/runs/40728681270)
+v0.20.2 的[发布验证](https://github.com/soulteary/apt-proxy/actions/runs/46523444809)
 通过了 **Linux AMD64 上的 18 个真实包管理器客户端**：
 
 - APT：Debian 12/13，Ubuntu 22.04/24.04/26.04。
@@ -78,7 +78,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.20.1
+  soulteary/apt-proxy:v0.20.2
 ```
 
 命名卷挂载到镜像实际使用的 `/var/cache/apt-proxy`，容器删除或重建后仍保留缓存。
@@ -112,6 +112,7 @@ sudo apt-get install vim
 
 HTTPS 源请使用支持的仓库映射或
 [`HTTPS///` 重写标记](docs/repository-configuration.zh-CN.md#apt-cacher-ng-风格的主机名前缀路径)。
+启用 Debian 时，[官方仓库的 HTTPS 标记](docs/repository-configuration.zh-CN.md#debian-官方仓库的-https-标记)默认可用，无需配置直通白名单。
 仅设置通用 HTTPS 代理，并不能证明软件包会被缓存。
 
 ### 验证代理
@@ -265,7 +266,7 @@ curl -fsS -X POST -H "X-API-Key: $APT_PROXY_API_KEY" \
 ```
 
 遇到 `403`/`404`、路由变化或缓存未命中时，请先查看[故障排查](docs/troubleshooting.zh-CN.md)。
-历史迁移细节保留在该文档和[版本说明](docs/releases/v0.20.0.zh-CN.md)中。
+历史迁移细节保留在该文档和[版本说明](docs/releases/v0.20.2.zh-CN.md)中。
 
 <!-- Preserve previously published README section links. -->
 <a id="架构"></a>

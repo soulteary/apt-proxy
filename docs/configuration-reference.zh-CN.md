@@ -29,6 +29,7 @@
 | `-distributions-config` | 发行版/镜像配置文件路径（distributions.yaml） | （可选） |
 | `-passthrough` | 逗号分隔的第三方源站白名单，原样抓取并缓存 | （空） |
 | `-passthrough-follow-redirects` | 跟随白名单源站的重定向，目标可以是白名单之外的公网主机 | `true` |
+| `-official-https-markers` | 启用 Debian 时，允许匿名请求通过 HTTPS 标记访问官方仓库 | `true` |
 | `-cache-max-size` | 最大缓存大小（GB，0 表示禁用） | `10` |
 | `-cache-ttl` | 缓存 TTL（小时，0 表示禁用） | `168`（7 天） |
 | `-cache-cleanup-interval` | 缓存清理间隔（分钟，0 表示禁用） | `60` |
@@ -151,6 +152,7 @@
 | `APT_PROXY_DISTRIBUTIONS_CONFIG` | `-distributions-config` | `distributions.yaml` 路径 |
 | `APT_PROXY_PASSTHROUGH` | `-passthrough` | 第三方源站白名单 |
 | `APT_PROXY_PASSTHROUGH_FOLLOW_REDIRECTS` | `-passthrough-follow-redirects` | 跟随白名单源站的重定向 |
+| `APT_PROXY_OFFICIAL_HTTPS_MARKERS` | `-official-https-markers` | 启用 Debian 官方仓库 HTTPS 标记 |
 
 **日志与链路追踪**（无对应 CLI 参数）
 
@@ -250,6 +252,7 @@ upstream_keep_alive: true
 # passthrough:
 #   - https://pkgs.k8s.io
 passthrough_follow_redirects: true
+official_https_markers: true
 
 # 可选：外部 distributions/mirrors 配置文件（可热重载）
 distributions_config: ./config/distributions.yaml

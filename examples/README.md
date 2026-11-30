@@ -15,6 +15,7 @@ target deployment and read its `README.md`.
 ## Picking an example
 
 - Just kicking the tires on a laptop? Start with [`basic/`](basic/).
+- Using Debian HTTPS mirror lists? See the [client configuration and checks](basic/README.md#debian-https-mirror-lists).
 - Want to pin a fast mirror (e.g. Tsinghua/USTC)? See [`specify-mirrors/`](specify-mirrors/).
 - Need durable object storage? See [`s3-otterio/`](s3-otterio/) — it also works
   against other S3-compatible providers with their connection settings. Give

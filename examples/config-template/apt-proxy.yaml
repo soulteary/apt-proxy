@@ -127,6 +127,10 @@ storage:
 #
 # passthrough_follow_redirects: true
 
+# Enable anonymous HTTPS/// requests to official Debian archives when Debian
+# is enabled. Set to false and restart to require explicit passthrough entries.
+# official_https_markers: true
+
 # Mirror configuration
 # Use full URLs or shortcuts (e.g., cn:tsinghua, cn:ustc, cn:aliyun)
 # A mirror set here is used as it is: its distribution takes no part in the
