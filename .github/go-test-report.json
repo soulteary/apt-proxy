@@ -1,15 +1,15 @@
 {
   "schema_version": "1.0",
   "tests": {
-    "total": 793,
-    "passed": 792,
+    "total": 803,
+    "passed": 802,
     "failed": 0,
     "skipped": 1
   },
   "coverage": {
-    "covered_statements": 6036,
-    "total_statements": 6232,
-    "percentage": 96.85,
+    "covered_statements": 6165,
+    "total_statements": 6363,
+    "percentage": 96.89,
     "threshold": 95
   },
   "packages": [
@@ -46,14 +46,14 @@
       "status": "pass",
       "tests": 110,
       "failed": 0,
-      "coverage": 92.95
+      "coverage": 92.94
     },
     {
       "name": "internal/config",
       "status": "pass",
-      "tests": 78,
+      "tests": 79,
       "failed": 0,
-      "coverage": 98.72
+      "coverage": 98.74
     },
     {
       "name": "internal/distro",
@@ -107,9 +107,9 @@
     {
       "name": "internal/proxy",
       "status": "pass",
-      "tests": 214,
+      "tests": 222,
       "failed": 0,
-      "coverage": 96.52
+      "coverage": 96.67
     },
     {
       "name": "internal/repository",
@@ -128,9 +128,9 @@
     {
       "name": "internal/sharedcache",
       "status": "pass",
-      "tests": 30,
+      "tests": 31,
       "failed": 0,
-      "coverage": 96.15
+      "coverage": 96.24
     },
     {
       "name": "internal/state",
