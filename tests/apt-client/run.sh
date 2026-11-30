@@ -149,7 +149,8 @@ for archive in debian debian-security; do
   printf 'deb [signed-by=/fixture/repository.gpg] mirror+file:/etc/apt/mirrors/%s.list %s main\n' "$archive" "$suite" >> /etc/apt/sources.list
 done
 marker_apt() {
-  apt-get -o Acquire::http::Proxy=http://127.0.0.1:3142 -o APT::Update::Error-Mode=any "$@"
+  apt-get -o Acquire::http::Proxy=http://127.0.0.1:3142 -o Acquire::Retries=0 \
+    -o Acquire::http::Timeout=5 -o APT::Update::Error-Mode=any "$@"
 }
 start_proxy http://127.0.0.1:8080/sentinel/ false debian
 rm -rf /var/lib/apt/lists/*
