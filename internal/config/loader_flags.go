@@ -77,6 +77,7 @@ func defineFlags(flags *flag.FlagSet) {
 
 	// Passthrough: follow the redirects of allowlisted origins (default true)
 	flags.Bool("passthrough-follow-redirects", true, "follow redirects from passthrough origins, including to public hosts outside the allowlist")
+	flags.Bool("official-https-markers", true, "accept HTTPS rewrite markers for official Debian archives when Debian is enabled")
 
 	// Upstream: keep-alive to mirrors (default true)
 	flags.Bool("upstream-keep-alive", true, "enable HTTP keep-alive to upstream mirrors")
@@ -115,7 +116,7 @@ var flagGroups = []struct {
 	},
 	{
 		title: "Mirrors",
-		flags: []string{"ubuntu", "ubuntu-ports", "debian", "debian-security", "centos", "alpine", "mirror-election", "passthrough", "passthrough-follow-redirects"},
+		flags: []string{"ubuntu", "ubuntu-ports", "debian", "debian-security", "centos", "alpine", "mirror-election", "passthrough", "passthrough-follow-redirects", "official-https-markers"},
 	},
 	{
 		title: "TLS",
@@ -253,6 +254,7 @@ type cliExplicit struct {
 	TrustedProxies        bool
 	Passthrough           bool
 	PassthroughRedirects  bool
+	OfficialHTTPSMarkers  bool
 	UpstreamKeepAlive     bool
 	DistributionsConfig   bool
 
@@ -353,6 +355,7 @@ func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheD
 		TrustedProxies:        flagOrEnvSet(flags, "trusted-proxies", EnvTrustedProxies),
 		Passthrough:           flagOrEnvSet(flags, "passthrough", EnvPassthrough),
 		PassthroughRedirects:  flagOrEnvValueSet(flags, "passthrough-follow-redirects", EnvPassthroughFollowRedirects),
+		OfficialHTTPSMarkers:  flagOrEnvValueSet(flags, "official-https-markers", EnvOfficialHTTPSMarkers),
 		UpstreamKeepAlive:     flagOrEnvValueSet(flags, "upstream-keep-alive", EnvUpstreamKeepAlive),
 		DistributionsConfig:   flagOrEnvSet(flags, "distributions-config", EnvDistributionsConfig),
 
@@ -427,6 +430,7 @@ func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheD
 	passthrough := splitCommaList(
 		configutil.ResolveString(flags, "passthrough", EnvPassthrough, "", true))
 	passthroughFollowRedirects := configutil.ResolveBool(flags, "passthrough-follow-redirects", EnvPassthroughFollowRedirects, true)
+	officialHTTPSMarkers := configutil.ResolveBool(flags, "official-https-markers", EnvOfficialHTTPSMarkers, true)
 
 	// Resolve storage backend configuration
 	storageBackend := configutil.ResolveString(flags, "storage-backend", EnvStorageBackend, DefaultStorageBackend, true)
@@ -491,6 +495,7 @@ func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheD
 		DistributionsConfigPath:    distributionsConfig,
 		Passthrough:                passthrough,
 		PassthroughFollowRedirects: passthroughFollowRedirects,
+		OfficialHTTPSMarkers:       officialHTTPSMarkers,
 	}
 
 	// Set mode if specified

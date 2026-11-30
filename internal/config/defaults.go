@@ -52,6 +52,7 @@ const (
 
 	// Whether redirects from passthrough origins are followed (default true).
 	EnvPassthroughFollowRedirects = "APT_PROXY_PASSTHROUGH_FOLLOW_REDIRECTS" // #nosec G101 -- env var name, not a credential
+	EnvOfficialHTTPSMarkers       = "APT_PROXY_OFFICIAL_HTTPS_MARKERS"       // #nosec G101 -- env var name, not a credential
 
 	// Configuration file environment variable
 	EnvConfigFile = "APT_PROXY_CONFIG_FILE"

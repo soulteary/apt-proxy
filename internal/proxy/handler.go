@@ -24,12 +24,14 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	httpcache "github.com/soulteary/httpcache-kit/v4"
 	logger "github.com/soulteary/logger-kit/v3"
 	tracing "github.com/soulteary/tracing-kit/v2"
 
@@ -41,6 +43,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/mirrorhealth"
 	"github.com/soulteary/apt-proxy/internal/passthrough"
 	"github.com/soulteary/apt-proxy/internal/resource"
+	"github.com/soulteary/apt-proxy/internal/sharedcache"
 	"github.com/soulteary/apt-proxy/internal/state"
 )
 
@@ -80,7 +83,7 @@ var defaultHostPatterns = []hostPatternEntry{
 	{repositoryID: distro.DistroAlpine, pattern: distro.AlpineHostPattern, rules: distro.AlpineDefaultCacheRules},
 }
 
-// hostPatternsFromRegistry materialises the registry's pattern→rules map
+// registryRoutes materialises the registry's pattern→rules map
 // into a stable, ordered slice. Distros are walked via distroModesOrder so
 // matching is deterministic for callers that have multiple overlapping rules.
 //
@@ -88,11 +91,11 @@ var defaultHostPatterns = []hostPatternEntry{
 // mode has no rewriter, so its entry could claim a request but never serve
 // it: the request would be answered 404 even when an enabled distribution
 // with an overlapping pattern, or an allowlisted origin, could serve it.
-func hostPatternsFromRegistry(reg *distro.Registry, enabled distro.ModeSet) []hostPatternEntry {
-	if reg == nil {
-		return nil
+func (ap *PackageStruct) registryRoutes(enabled distro.ModeSet) ([]hostPatternEntry, bool) {
+	if ap.registry == nil {
+		return nil, false
 	}
-	all := reg.GetAll()
+	all := ap.registry.GetAll()
 	for id, d := range all {
 		if !enabled.Has(d.Type) {
 			delete(all, id)
@@ -126,7 +129,8 @@ func hostPatternsFromRegistry(reg *distro.Registry, enabled distro.ModeSet) []ho
 		}
 		out = append(out, hostPatternEntry{repositoryID: id, pattern: d.URLPattern, hostPattern: d.HostPattern, mirrorHosts: mirrorHostSet(d.Mirrors), rules: d.CacheRules})
 	}
-	return out
+	debian := all[distro.DistroDebian]
+	return out, ap.officialScope != "" && debian != nil && debian.Type == distro.TypeDebian
 }
 
 // NewUpstreamTransport constructs a fresh upstream *http.Transport with
@@ -162,9 +166,10 @@ func NewUpstreamTransport(enableKeepAlive bool) *http.Transport {
 // Reversing the order only mirrors the window. The fix is to build both sides
 // before either goes live, which is what RefreshMirrors now does.
 type routing struct {
-	healthEpoch uint64
-	patterns    []hostPatternEntry
-	rewriters   *URLRewriters
+	officialDebian bool
+	healthEpoch    uint64
+	patterns       []hostPatternEntry
+	rewriters      *URLRewriters
 	// mode is the set of distributions that patterns and rewriters were
 	// built for. It is part of the snapshot so that a refresh which fails
 	// keeps the previous set together with the previous routing.
@@ -187,7 +192,8 @@ type PackageStruct struct {
 
 	// passthrough is the allowlist of third-party origins served unrewritten.
 	// Empty by default: apt-proxy is not an open forward proxy.
-	passthrough *passthrough.List
+	passthrough   *passthrough.List
+	officialScope string
 
 	// routing holds the derived pair ServeHTTP reads: the host patterns a
 	// request matches on, and the rewriters it is handed once matched. They
@@ -215,26 +221,27 @@ type PackageStruct struct {
 
 // Options configures NewPackageStruct.
 type Options struct {
-	Metalink           *metalink.Config
-	Resources          *resource.Manager
-	MirrorHealth       *mirrorhealth.Config
-	UpstreamAccess     *access.UpstreamConfig
-	State              *state.AppState
-	Registry           *distro.Registry
-	CacheDir           string
-	DownloadMaxBytes   int64
-	DownloadTotalBytes int64
-	DownloadTimeout    time.Duration
-	DownloadTempDir    string // directory for unknown-length download spools; empty uses os.TempDir()
-	Logger             *logger.Logger
-	Mode               int            // one distribution type, or distro.TypeAllDistros for all; applies when ModeSet is the zero value
-	ModeSet            distro.ModeSet // the distributions to serve; the zero value defers to Mode
-	EnableKeepAlive    bool
-	Async              bool                                      // when true, use async (non-blocking) benchmarks during construction
-	TransportWrapper   func(http.RoundTripper) http.RoundTripper // trusted verification after policy and mirror selection
-	TransportOverride  http.RoundTripper                         // optional: caller-supplied transport (mainly for tests)
-	Passthrough        *passthrough.List                         // optional: allowlisted third-party origins
-	FollowRedirects    bool                                      // follow the redirects of allowlisted origins instead of passing them to the client
+	DisableOfficialHTTPSMarkers bool
+	Metalink                    *metalink.Config
+	Resources                   *resource.Manager
+	MirrorHealth                *mirrorhealth.Config
+	UpstreamAccess              *access.UpstreamConfig
+	State                       *state.AppState
+	Registry                    *distro.Registry
+	CacheDir                    string
+	DownloadMaxBytes            int64
+	DownloadTotalBytes          int64
+	DownloadTimeout             time.Duration
+	DownloadTempDir             string // directory for unknown-length download spools; empty uses os.TempDir()
+	Logger                      *logger.Logger
+	Mode                        int            // one distribution type, or distro.TypeAllDistros for all; applies when ModeSet is the zero value
+	ModeSet                     distro.ModeSet // the distributions to serve; the zero value defers to Mode
+	EnableKeepAlive             bool
+	Async                       bool                                      // when true, use async (non-blocking) benchmarks during construction
+	TransportWrapper            func(http.RoundTripper) http.RoundTripper // trusted verification after policy and mirror selection
+	TransportOverride           http.RoundTripper                         // optional: caller-supplied transport (mainly for tests)
+	Passthrough                 *passthrough.List                         // optional: allowlisted third-party origins
+	FollowRedirects             bool                                      // follow the redirects of allowlisted origins instead of passing them to the client
 }
 
 // NewPackageStruct constructs a fully wired PackageStruct using the
@@ -276,10 +283,12 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		probeTransport = upstream
 		transport = NewRetryableTransport(upstream)
 	}
-	if opts.FollowRedirects && !opts.Passthrough.Empty() {
+	if !opts.DisableOfficialHTTPSMarkers || (opts.FollowRedirects && !opts.Passthrough.Empty()) {
 		// Innermost of the wrappers below, so that they see one response per
 		// client request: the one at the end of the redirect chain.
-		transport = newRedirectFollower(transport, base, policy, opts.Passthrough, log)
+		follower := newRedirectFollower(transport, base, policy, opts.Passthrough, log)
+		follower.follow = opts.FollowRedirects
+		transport = follower
 	}
 	if opts.MirrorHealth != nil && opts.MirrorHealth.Enabled {
 		for _, repo := range opts.MirrorHealth.Repositories {
@@ -332,7 +341,10 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		Handler: &abortSafeHandler{handler: &httputil.ReverseProxy{
 			Rewrite:   func(*httputil.ProxyRequest) {},
 			Transport: &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes, timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources}, log: log},
-			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
+				if sharedcache.OfficialMarkerScope(req) != "" {
+					w.Header().Set("Cache-Control", "no-store")
+				}
 				log.Error().Err(logsafe.Error(err)).Msg("upstream request failed")
 				if errors.Is(err, resource.ErrAdmission) {
 					w.Header().Set("Retry-After", "1")
@@ -353,11 +365,16 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 			},
 		}},
 	}
+	if !opts.DisableOfficialHTTPSMarkers {
+		ps.officialScope = officialCacheScope(opts.FollowRedirects, opts.UpstreamAccess)
+	}
+	patterns, officialDebian := ps.registryRoutes(mode)
 	ps.routing.Store(&routing{
-		healthEpoch: health.Epoch(),
-		mode:        mode,
-		patterns:    hostPatternsFromRegistry(opts.Registry, mode),
-		rewriters:   rewriters,
+		officialDebian: officialDebian,
+		healthEpoch:    health.Epoch(),
+		mode:           mode,
+		patterns:       patterns,
+		rewriters:      rewriters,
 	})
 	return ps, nil
 }
@@ -586,7 +603,8 @@ func (ap *PackageStruct) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 // based on the matched caching rule.
 type responseWriter struct {
 	http.ResponseWriter
-	rule *distro.Rule // The matched caching rule for this request
+	rule               *distro.Rule // The matched caching rule for this request
+	omitStagingTrailer bool
 }
 
 // currentRouting returns the snapshot a single request should serve from.
@@ -607,13 +625,14 @@ func (ap *PackageStruct) currentRouting() *routing {
 		return cur
 	}
 
-	entries := hostPatternsFromRegistry(ap.registry, cur.mode)
-	if len(entries) == 0 {
-		return &routing{mode: cur.mode, patterns: defaultPatternsFor(cur.mode), rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
+	next := *cur
+	next.patterns, next.officialDebian = ap.registryRoutes(cur.mode)
+	if len(next.patterns) == 0 {
+		next.patterns = defaultPatternsFor(cur.mode)
+		return &next
 	}
-	next := &routing{mode: cur.mode, patterns: entries, rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
-	if ap.routing.CompareAndSwap(cur, next) {
-		return next
+	if ap.routing.CompareAndSwap(cur, &next) {
+		return &next
 	}
 	return ap.routing.Load()
 }
@@ -716,7 +735,7 @@ func (ap *PackageStruct) processMatchingRule(r *http.Request, rt *routing, entry
 	// served. That covers a distribution without a mirror, a rule with
 	// rewrite disabled, and a path that matches only after percent-decoding.
 	// A distribution the mode does not enable is not matched in the first
-	// place (hostPatternsFromRegistry), and would be refused here as well.
+	// place (registryRoutes), and would be refused here as well.
 	if !rule.Rewrite || !ap.rewriteRequest(r, rt, rule, entry.repositoryID) {
 		ap.log.Debug().
 			Str("distribution", entry.repositoryID).
@@ -810,11 +829,13 @@ func (ap *PackageStruct) refreshMirrors(newMode *distro.ModeSet) error {
 	if ap.metalink != nil {
 		ap.metalink.Refresh()
 	}
+	patterns, officialDebian := ap.registryRoutes(mode)
 	next := &routing{
-		healthEpoch: ap.mirrorHealth.Reset(),
-		mode:        mode,
-		patterns:    hostPatternsFromRegistry(ap.registry, mode),
-		rewriters:   rewriters,
+		officialDebian: officialDebian,
+		healthEpoch:    ap.mirrorHealth.Reset(),
+		mode:           mode,
+		patterns:       patterns,
+		rewriters:      rewriters,
 	}
 	ap.routing.Store(next)
 	return nil
@@ -833,7 +854,22 @@ func (ap *PackageStruct) BenchmarkEngine() *benchmarks.Engine {
 // WriteHeader implements http.ResponseWriter interface. It injects cache control
 // headers based on the matched rule before writing the status code.
 func (rw *responseWriter) WriteHeader(status int) {
-	applyRepositoryCachePolicy(rw.Header(), status, rw.rule)
+	h := rw.Header()
+	if rw.omitStagingTrailer {
+		// The cache appends its diagnostic as a separate Trailer field. APT
+		// can stall at the end of a chunked HTTP/1.1 response carrying it.
+		if trailers := h.Values("Trailer"); len(trailers) > 0 {
+			kept := slices.DeleteFunc(trailers, func(v string) bool {
+				return strings.EqualFold(v, httpcache.CacheStagingHeader)
+			})
+			if len(kept) == 0 {
+				h.Del("Trailer")
+			} else {
+				h["Trailer"] = kept
+			}
+		}
+	}
+	applyRepositoryCachePolicy(h, status, rw.rule)
 	rw.ResponseWriter.WriteHeader(status)
 }
 

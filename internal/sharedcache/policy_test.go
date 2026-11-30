@@ -104,3 +104,41 @@ func TestByHashVerifierRejectsWrongOrIncompleteContentBeforeDelivery(t *testing.
 		t.Fatal("same-length bad content was exposed")
 	}
 }
+
+func TestOfficialMarkerIdentity(t *testing.T) {
+	cfg := &Config{CoordinationDir: "/unused", Repositories: []Repository{{ID: "debian", Bases: []string{"https://deb.debian.org/debian-security/", "https://security.debian.org/debian-security/"}}}}
+	one, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/debian-security/dists/test/main/binary-arm64/by-hash/SHA256/" + strings.Repeat("a", 64)
+	a := httptest.NewRequest("GET", "https://deb.debian.org"+path, nil)
+	b := httptest.NewRequest("GET", "https://security.debian.org"+path, nil)
+	key := func(p *Policy, r *http.Request) string {
+		k, err := p.RequestKey(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k.String()
+	}
+	for _, p := range []*Policy{nil, one} {
+		scoped := WithOfficialMarkerScope(a, "policy-a")
+		if key(p, scoped) == key(p, a) || key(p, scoped) == key(p, WithOfficialMarkerScope(b, "policy-a")) || key(p, scoped) == key(p, WithOfficialMarkerScope(a, "policy-b")) {
+			t.Fatal("official marker scope lost")
+		}
+		if scoped.URL.Scheme != "https" {
+			t.Fatal("cache key changed the upstream URL")
+		}
+	}
+	scoped := WithOfficialMarkerScope(a, "policy-a")
+	if key(one, scoped) == key(two, scoped) {
+		t.Fatal("coordinated instances shared an official marker fill")
+	}
+	if _, _, _, ok := one.content(scoped); !ok {
+		t.Fatal("by-hash verification disabled")
+	}
+}

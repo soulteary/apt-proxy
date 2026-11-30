@@ -68,7 +68,7 @@ APT Proxy 提供 REST API 端点用于监控和管理：
 - `X-Version`、`X-Build-*` — 版本与构建元信息（也可在 `GET /version` 查询）。
 - 标准安全响应头（如 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`，启用 TLS 时还有 `Strict-Transport-Security`）。
 - 代理响应附带 `X-Cache: HIT`/`MISS`/`SKIP`，用于访问日志按命中类型分类。
-- 预算控制的可缓存 GET 可附带 `X-Cache-Staging` HTTP trailer：`ADMITTED` 表示响应暂存准入，`SKIP` 表示暂存被跳过。必须读完整响应体才能看到 trailer；`ADMITTED` 不承诺异步缓存已提交。HEAD、HTTP/1.0 等不支持该 trailer 的情况跳过预算控制的发布。
+- 预算控制的可缓存 GET 可附带 `X-Cache-Staging` HTTP trailer：`ADMITTED` 表示响应暂存准入，`SKIP` 表示暂存被跳过。标识为 Debian APT-HTTP 的 HTTP/1.x 客户端可能在收到最后一个数据块后停止读取，因此代理对这类客户端省略该诊断字段。缓存准入和写入仍按相同规则处理。必须读完整响应体才能看到 trailer；`ADMITTED` 不承诺异步缓存已提交。HEAD、HTTP/1.0 等不支持该 trailer 的情况跳过预算控制的发布。
 
 **示例：获取缓存统计（带认证）**
 

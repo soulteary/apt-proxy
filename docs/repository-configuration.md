@@ -591,9 +591,40 @@ origin, for clients already written for it:
 deb http://HTTPS///get.docker.com/linux/ubuntu jammy stable
 ```
 
-Both spellings are accepted, the origin goes through the same allowlist, and
+For explicitly listed origins both spellings use the same allowlist, and
 the upstream request is always TLS. See [`403` on `HTTPS///`
 URLs](troubleshooting.md#403-on-https-urls).
+
+### Official Debian HTTPS markers
+
+With Debian enabled, an APT client using apt-proxy as its HTTP proxy can put
+these entries in its main and security mirror lists, respectively:
+
+```text
+http://HTTPS///deb.debian.org/debian
+http://HTTPS///deb.debian.org/debian-security
+```
+
+The proxy fetches the named archive over HTTPS. It also accepts
+`security.debian.org/debian-security/` and the direct URL form
+`http://PROXY:3142/HTTPS///deb.debian.org/debian/…`. A pinned mirror still
+applies to ordinary Debian requests. Marker requests retain their own
+upstream when the mirror election changes.
+
+Automatic authorization covers anonymous GET and HEAD on the default TLS port.
+An explicit passthrough entry takes precedence, including when Debian is
+disabled. Without such an entry, authenticated requests, other ports and
+other archive roots are refused. A redirect can stay under the same archive
+root on the original host or on Debian's documented CDN,
+`cdn-fastly.deb.debian.org`. Each connection uses the configured upstream
+access policy. A refused redirect, or one received with
+`passthrough_follow_redirects: false`, returns 502.
+
+To require explicit authorization for every marker, set
+`official_https_markers: false` in the main YAML file and restart. The
+equivalent settings are `--official-https-markers=false` and
+`APT_PROXY_OFFICIAL_HTTPS_MARKERS=false`. SIGHUP refreshes the distribution
+registry and mirror selection. It does not reread the main YAML file.
 
 ### Reaching Mirrors Through an Upstream Proxy
 

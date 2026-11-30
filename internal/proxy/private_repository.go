@@ -91,5 +91,10 @@ func (ap *PackageStruct) serveMatchedRepository(w http.ResponseWriter, r *http.R
 		// only keep the request out of the cache.
 		dropZeroMaxAge(r.Header)
 	}
-	ap.Handler.ServeHTTP(&responseWriter{w, rule}, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
+	rw := &responseWriter{
+		ResponseWriter:     w,
+		rule:               rule,
+		omitStagingTrailer: r.ProtoMajor == 1 && strings.HasPrefix(r.UserAgent(), "Debian APT-HTTP/"),
+	}
+	ap.Handler.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
 }

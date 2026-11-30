@@ -537,8 +537,19 @@ deb http://prod-cdn.packages.k8s.io/repositories/isv:/kubernetes:/core:/stable:/
 deb http://HTTPS///get.docker.com/linux/ubuntu jammy stable
 ```
 
-两种写法都支持，源站同样走这份白名单，且上游请求一律走 TLS。参见
+对显式列入白名单的源站，两种写法均使用同一条直通规则，上游请求走 TLS。参见
 [`HTTPS///` 形式的 URL 返回 `403`](troubleshooting.zh-CN.md#https-形式的-url-返回-403)。
+
+### Debian 官方仓库的 HTTPS 标记
+
+启用 Debian 时，客户端可在主仓库和安全仓库的镜像列表里分别填写：
+
+```text
+http://HTTPS///deb.debian.org/debian
+http://HTTPS///deb.debian.org/debian-security
+```
+
+代理通过 HTTPS 访问标记指定的源站。安全仓库也可使用 `security.debian.org/debian-security/`。自动授权仅限默认 HTTPS 端口的匿名 GET 和 HEAD 请求。重定向须保留仓库根路径，目标可以是原主机或 `cdn-fastly.deb.debian.org`。显式直通规则优先。若需所有标记均经白名单授权，请设置 `official_https_markers: false` 并重启服务。
 
 ### 通过前置代理访问镜像站
 

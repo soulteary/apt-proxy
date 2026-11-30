@@ -59,6 +59,7 @@ type Config struct {
 	// False passes every redirect to the client and keeps upstream fetches
 	// within Passthrough.
 	PassthroughFollowRedirects bool `yaml:"passthrough_follow_redirects"`
+	OfficialHTTPSMarkers       bool `yaml:"official_https_markers"`
 	// Modes is the mode setting as written in --mode, APT_PROXY_MODE or the
 	// config file: "all", or the IDs of the distributions to serve. The IDs
 	// are not checked by the loaders, because those from distributions.yaml
