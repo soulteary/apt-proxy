@@ -36,23 +36,23 @@ func TestProxyRejectsInvalidOptionalSubsystems(t *testing.T) {
 }
 
 func TestLateRegistryPopulationPublishesRoutingSnapshot(t *testing.T) {
-	p := &PackageStruct{registry: distro.NewRegistry()}
+	p := &PackageStruct{registry: distro.NewRegistry(), officialScope: "test"}
 	if p.currentRouting() == nil {
 		t.Fatal("missing default routing")
 	}
 	p.routing.Store(&routing{})
-	if len(p.currentRouting().patterns) == 0 {
+	if rt := p.currentRouting(); len(rt.patterns) == 0 || rt.officialDebian {
 		t.Fatal("empty registry lost fallback")
 	}
-	p.registry = distro.NewBuiltinRegistry()
+	distro.RegisterBuiltins(p.registry)
 	got := p.currentRouting()
-	if len(got.patterns) == 0 || p.routing.Load() != got {
+	if len(got.patterns) == 0 || !got.officialDebian || p.routing.Load() != got {
 		t.Fatal("late registry not published")
 	}
 	if p.currentRouting() != got {
 		t.Fatal("routing snapshot was unnecessarily replaced")
 	}
-	if hostPatternsFromRegistry(nil, distro.ModeSet{}) != nil {
+	if patterns, official := (&PackageStruct{}).registryRoutes(distro.ModeSet{}); patterns != nil || official {
 		t.Fatal("nil registry invented entries")
 	}
 	if requestHost(nil) != "" {

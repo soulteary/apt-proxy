@@ -62,6 +62,19 @@ func TestPackageStructAccessors(t *testing.T) {
 	}
 }
 
+func TestAPTResponsePreservesOriginTrailers(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rw := &responseWriter{ResponseWriter: rec, omitStagingTrailer: true}
+	rw.Header().Add("Trailer", "Digest, X-Download-Status")
+	rw.Header().Add("Trailer", "X-Cache-Staging")
+	rw.WriteHeader(http.StatusOK)
+	got := rec.Result()
+	defer func() { _ = got.Body.Close() }()
+	if trailers := got.Header.Values("Trailer"); len(trailers) != 1 || trailers[0] != "Digest, X-Download-Status" {
+		t.Fatalf("declared trailers = %v", trailers)
+	}
+}
+
 // TestResponseWriterCacheControl asserts that the responseWriter only
 // injects the rule Cache-Control header for 200 and a short independent TTL
 // for 404 responses, and otherwise leaves the header alone.

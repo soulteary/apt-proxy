@@ -18,7 +18,11 @@ concurrency:
 
 jobs:
   debian-marker:
-    name: Signed Debian archive through an HTTP proxy
+    name: Signed Debian archive (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bookworm, forky]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -26,7 +30,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: bash tests/apt-client/matrix.sh debian:forky-slim
+      - run: bash tests/apt-client/matrix.sh "$CLIENT_IMAGE"
+        env:
+          CLIENT_IMAGE: debian:${{ matrix.suite }}-slim
 
   lint:
     name: Lint

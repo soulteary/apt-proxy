@@ -16,14 +16,13 @@ allowlist](repository-configuration.md#caching-third-party-archives-passthrough)
 ./apt-proxy --passthrough=get.docker.com
 ```
 
-The refusal names the origin and the setting, so the message itself says what
-to add. Other statuses from a marker URL:
+For an official Debian URL, check the archive path, request credentials and enabled distributions before adding a passthrough entry.
 
 | Status | Meaning |
 |--------|---------|
 | `403` | No explicit passthrough entry or applicable official Debian marker rule |
 | `502` | Upstream failure, or an official archive redirect that the policy cannot follow |
-| `400` | The marker names no origin (`.../HTTPS///` with nothing after it) |
+| `400` | Missing marker origin, or a body or trailers on an automatic Debian request |
 | `405` | Not a `GET` or `HEAD` |
 
 Both spellings apt-cacher-ng documents are accepted — `Host: HTTPS` with the

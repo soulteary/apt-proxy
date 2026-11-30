@@ -6,18 +6,19 @@
 
 ### `HTTPS///` 形式的 URL 返回 `403`
 
-apt-proxy 支持 apt-cacher-ng 的 `HTTPS///` 重写标记（`deb http://HTTPS///example.com/repo ...`）：它会抓取 `https://example.com/repo` 并缓存。前提是该源站已在[直通白名单](repository-configuration.zh-CN.md#缓存第三方软件源passthrough)中 —— 返回 `403` 正是表示还没加：
+apt-proxy 支持 apt-cacher-ng 的 `HTTPS///` 重写标记（`deb http://HTTPS///example.com/repo ...`）：它会抓取 `https://example.com/repo` 并缓存。启用 Debian 时，官方主仓库和安全仓库默认接受匿名请求。其他源站须加入[直通白名单](repository-configuration.zh-CN.md#缓存第三方软件源passthrough)：
 
 ```bash
 ./apt-proxy --passthrough=get.docker.com
 ```
 
-拒绝信息里会带上源站名和对应的配置项，照着加一条即可。标记 URL 的其它状态码：
+官方 Debian URL 返回 `403` 时，请检查仓库路径、请求凭据和启用的发行版。
 
 | 状态码 | 含义 |
 |--------|------|
-| `403` | 源站不在白名单中 |
-| `400` | 标记后面没有写源站（`.../HTTPS///` 后面是空的） |
+| `403` | 请求未匹配显式直通规则或 Debian 官方仓库规则 |
+| `400` | 标记缺少源站，或自动授权的 Debian 请求携带了请求体或尾部字段 |
+| `502` | 上游请求失败，或代理无法按配置跟随官方仓库的重定向 |
 | `405` | 不是 `GET` 或 `HEAD` |
 
 apt-cacher-ng 文档里的两种写法都支持 —— `Host: HTTPS` 加路径里的源站，以及把标记嵌在指向 apt-proxy 自身地址的路径里 —— 且大小写不敏感。

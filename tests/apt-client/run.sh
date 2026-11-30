@@ -134,28 +134,35 @@ printf '127.0.0.1 deb.debian.org security.debian.org cdn-fastly.deb.debian.org\n
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}deb.debian.org,security.debian.org,cdn-fastly.deb.debian.org,127.0.0.1"
 export no_proxy="$NO_PROXY"
 mkdir -p /etc/apt/mirrors /fixture/marker-download
+chown _apt /fixture/marker-download
 for archive in debian debian-security; do
-  suite=forky
-  if [ "$archive" = debian-security ]; then suite=forky-security; fi
+  suites=(forky forky-updates forky-backports)
+  if [ "$archive" = debian-security ]; then suites=(forky-security); fi
   base=/fixture/repo/$archive
   mkdir -p "$base/dists"
-  cp -a "$dist" "$base/dists/$suite"
   cp -a /fixture/repo/ubuntu/pool "$base/pool"
-  release="$base/dists/$suite/Release"
-  sed -i "s/^Suite: test$/Suite: $suite/; s/^Codename: test$/Codename: $suite/" "$release"
-  gpg --batch --yes --clearsign -o "$base/dists/$suite/InRelease" "$release"
-  gpg --batch --yes --detach-sign -o "$base/dists/$suite/Release.gpg" "$release"
   printf 'http://HTTPS///deb.debian.org/%s\n' "$archive" > "/etc/apt/mirrors/$archive.list"
-  printf 'deb [signed-by=/fixture/repository.gpg] mirror+file:/etc/apt/mirrors/%s.list %s main\n' "$archive" "$suite" >> /etc/apt/sources.list
+  for suite in "${suites[@]}"; do
+    cp -a "$dist" "$base/dists/$suite"
+    release="$base/dists/$suite/Release"
+    sed -i "s/^Suite: test$/Suite: $suite/; s/^Codename: test$/Codename: $suite/" "$release"
+    gpg --batch --yes --clearsign -o "$base/dists/$suite/InRelease" "$release"
+    gpg --batch --yes --detach-sign -o "$base/dists/$suite/Release.gpg" "$release"
+    printf 'deb [signed-by=/fixture/repository.gpg] mirror+file:/etc/apt/mirrors/%s.list %s main\n' "$archive" "$suite" >> /etc/apt/sources.list
+  done
 done
 marker_apt() {
-  apt-get -o Acquire::http::Proxy=http://127.0.0.1:3142 -o Acquire::Retries=0 \
+  LC_ALL=C apt-get -o Acquire::http::Proxy=http://127.0.0.1:3142 -o Acquire::Retries=0 \
     -o Acquire::http::Timeout=5 -o APT::Update::Error-Mode=any "$@"
 }
 start_proxy http://127.0.0.1:8080/sentinel/ false debian
 rm -rf /var/lib/apt/lists/*
 marker_apt update
-(cd /fixture/marker-download && marker_apt download apt-proxy-fixture-encoded)
+(cd /fixture/marker-download && marker_apt download apt-proxy-fixture-encoded) 2>&1 | tee /evidence/marker-download.log
+if grep -Eq '^(Ign|Err):[0-9]+ .*apt-proxy-fixture-encoded' /evidence/marker-download.log; then
+  echo 'Cold package download failed on its first attempt' >&2
+  exit 1
+fi
 cmp "/fixture/marker-download/$encoded_deb" "$pool/$encoded_deb"
 curl -fsS http://127.0.0.1:8080/__control/status > /evidence/debian-markers.json
 python3 - <<'CHECK'
@@ -164,14 +171,21 @@ evidence = json.load(open('/evidence/debian-markers.json'))
 cdn = 'cdn-fastly.deb.debian.org'
 paths = {r['path'] for r in evidence['requests'] if r['host'] == r['sni'] == cdn}
 assert paths <= {path for path, sni in evidence['redirects'] if sni == 'deb.debian.org'}, paths
-assert '/debian/dists/forky/InRelease' in paths, paths
+for suite in ('forky', 'forky-updates', 'forky-backports'):
+    assert f'/debian/dists/{suite}/InRelease' in paths, paths
 assert '/debian-security/dists/forky-security/InRelease' in paths, paths
 assert any(p.endswith('.deb') for p in paths), paths
 CHECK
 sed -i 's/APT proxy fixture/Altered fixture/g' /fixture/repo/debian/dists/forky/InRelease
 start_proxy http://127.0.0.1:8080/sentinel/ false debian
 rm -rf /var/lib/apt/lists/*
-if marker_apt update; then echo 'APT accepted altered Debian marker metadata' >&2; exit 1; fi
+if marker_apt update > /evidence/marker-tampered.log 2>&1; then
+  echo 'APT accepted altered Debian marker metadata' >&2
+  exit 1
+fi
+cat /evidence/marker-tampered.log
+grep -E '^(Err:|W:).*forky InRelease' /evidence/marker-tampered.log
+grep -E 'BADSIG|Message has been manipulated|[Bb]ad signature' /evidence/marker-tampered.log
 rm -rf /var/lib/apt/lists/*
 cat > /etc/apt/sources.list <<'EOF'
 deb [signed-by=/fixture/repository.gpg] http://127.0.0.1:3142/ubuntu test main

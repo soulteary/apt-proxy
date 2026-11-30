@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/soulteary/apt-proxy/internal/access"
-	"github.com/soulteary/apt-proxy/internal/distro"
 	"github.com/soulteary/apt-proxy/internal/sharedcache"
 )
 
@@ -26,14 +25,6 @@ func officialCacheScope(follow bool, policy *access.UpstreamConfig) string {
 		slices.Sort(ports)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%t %t %q %v %q", follow, guarded, hosts, ports, networks))))
-}
-
-func (ap *PackageStruct) officialDebianEnabled(mode distro.ModeSet) bool {
-	if ap.officialScope == "" || ap.registry == nil || !mode.Has(distro.TypeDebian) {
-		return false
-	}
-	d, ok := ap.registry.GetByID(distro.DistroDebian)
-	return ok && d.Type == distro.TypeDebian
 }
 
 // The explicit passthrough parser accepts historical spellings. Implicit

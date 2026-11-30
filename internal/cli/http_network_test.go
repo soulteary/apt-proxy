@@ -25,7 +25,13 @@ func TestRepositoryStagingTrailerOverTheNetwork(t *testing.T) {
 		name    string
 		size    int
 		outcome string
-	}{{"admitted", 64 << 10, "ADMITTED"}, {"refused", 2 << 20, "SKIP"}} {
+		apt     bool
+	}{
+		{"admitted", 64 << 10, "ADMITTED", false},
+		{"refused", 2 << 20, "SKIP", false},
+		{"apt admitted", 64 << 10, "ADMITTED", true},
+		{"apt refused", 2 << 20, "SKIP", true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := bytes.Repeat([]byte("b"), tc.size)
 			var calls atomic.Int32
@@ -66,13 +72,23 @@ func TestRepositoryStagingTrailerOverTheNetwork(t *testing.T) {
 			}()
 			client := &http.Client{Timeout: 5 * time.Second}
 			for attempt := 0; attempt < 2; attempt++ {
-				res, err := client.Get("http://" + listener.Addr().String() + "/ubuntu/dists/test/main/binary-amd64/Packages")
+				req, err := http.NewRequest(http.MethodGet, "http://"+listener.Addr().String()+"/ubuntu/dists/test/main/binary-amd64/Packages", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.apt {
+					req.Header.Set("User-Agent", "Debian APT-HTTP/1.3 (3.3.7)")
+				}
+				res, err := client.Do(req)
 				if err != nil {
 					t.Fatal(err)
 				}
 				wantLabel, wantTrailer := "MISS", tc.outcome
 				if tc.outcome == "ADMITTED" && attempt == 1 {
 					wantLabel, wantTrailer = "HIT", ""
+				}
+				if tc.apt {
+					wantTrailer = ""
 				}
 				assertRepositoryStagingResponse(t, srv, res, body, wantLabel, wantTrailer)
 			}
