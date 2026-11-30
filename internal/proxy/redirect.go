@@ -27,6 +27,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/distro"
 	"github.com/soulteary/apt-proxy/internal/logsafe"
 	"github.com/soulteary/apt-proxy/internal/passthrough"
+	"github.com/soulteary/apt-proxy/internal/sharedcache"
 )
 
 // An allowlisted origin may answer with a redirect instead of the file:
@@ -59,6 +60,7 @@ const allowlistHint = "; add the host to passthrough to follow the redirect"
 // the chain is longer than maxRedirectHops, and when the Location cannot be
 // used.
 type redirectFollower struct {
+	follow bool
 	// next is the regular upstream chain. It carries the client's request
 	// and every hop to an allowlisted origin.
 	next http.RoundTripper
@@ -81,7 +83,7 @@ type redirectFollower struct {
 // newRedirectFollower wraps next. base is the transport next is built on, or
 // nil when the caller supplied its own transport.
 func newRedirectFollower(next http.RoundTripper, base *http.Transport, policy *access.Upstream, allowlist *passthrough.List, log *logger.Logger) *redirectFollower {
-	follower := &redirectFollower{next: next, public: next, allowlist: allowlist, policy: policy, log: log}
+	follower := &redirectFollower{follow: true, next: next, public: next, allowlist: allowlist, policy: policy, log: log}
 	if base == nil {
 		// A supplied transport stands in for the network, address checks
 		// included.
@@ -97,13 +99,20 @@ func newRedirectFollower(next http.RoundTripper, base *http.Transport, policy *a
 // RoundTrip implements http.RoundTripper.
 func (f *redirectFollower) RoundTrip(req *http.Request) (*http.Response, error) {
 	res, err := f.next.RoundTrip(req)
-	if err != nil || !followsRedirects(req) {
+	official := sharedcache.OfficialMarkerScope(req) != ""
+	if err != nil || (!official && (!f.follow || !followsRedirects(req))) {
 		return res, err
 	}
 
 	current := req
 	for hops := 0; ; hops++ {
 		target := redirectTarget(res, current.URL)
+		if official && redirectStatus(res.StatusCode) {
+			if !f.follow || hops == maxRedirectHops || !officialRedirect(req.URL, target) {
+				discardRedirectBody(res)
+				return nil, errors.New("official Debian archive redirect refused")
+			}
+		}
 		if target == nil {
 			break
 		}
@@ -111,13 +120,22 @@ func (f *redirectFollower) RoundTrip(req *http.Request) (*http.Response, error) 
 			f.handBack(res, req, current, target, fmt.Sprintf("the chain is longer than %d redirects", maxRedirectHops))
 			break
 		}
-		hop, transport, reason := f.hopRequest(req, current, target)
+		var hop *http.Request
+		var transport http.RoundTripper
+		var reason string
+		if official {
+			hop = current.Clone(current.Context())
+			hop.URL, hop.Host, hop.RequestURI = target, target.Host, ""
+			transport = f.next // same guarded transport and egress policy as the first hop
+		} else {
+			hop, transport, reason = f.hopRequest(req, current, target)
+		}
 		if reason != "" {
 			f.handBack(res, req, current, target, reason)
 			break
 		}
 		followed, err := transport.RoundTrip(hop)
-		if errors.Is(err, access.ErrUpstreamDenied) {
+		if !official && errors.Is(err, access.ErrUpstreamDenied) {
 			// The redirect is still held, so the client can be given it.
 			reason := logsafe.Error(err).Error()
 			if _, listed := f.allowlist.Match(target.Host); !listed {
@@ -134,7 +152,7 @@ func (f *redirectFollower) RoundTrip(req *http.Request) (*http.Response, error) 
 			Str("origin", req.URL.Host).
 			Str("location", logsafe.URL(target.String())).
 			Int("status", followed.StatusCode).
-			Msg("followed a redirect from an allowlisted origin")
+			Msg("followed repository redirect")
 		res, current = followed, hop
 	}
 
@@ -158,13 +176,37 @@ func followsRedirects(req *http.Request) bool {
 	return rule == passthroughRule
 }
 
+func redirectStatus(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	}
+	return false
+}
+
+func officialRedirect(origin, target *url.URL) bool {
+	if target == nil || target.Scheme != "https" || target.User != nil || target.Opaque != "" {
+		return false
+	}
+	host := officialHost(target.Host)
+	if host != origin.Host && host != debianCDN {
+		return false
+	}
+	originalRoot, _, _ := officialArchivePath(origin.EscapedPath())
+	root, escaped, ok := officialArchivePath(target.EscapedPath())
+	if !ok || root != originalRoot {
+		return false
+	}
+	target.Host = host
+	target.Path, _ = url.PathUnescape(escaped)
+	target.RawPath = escaped
+	return true
+}
+
 // redirectTarget returns the absolute URL that res redirects to. It returns
 // nil when res is not a redirect, or names no http or https location.
 func redirectTarget(res *http.Response, base *url.URL) *url.URL {
-	switch res.StatusCode {
-	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
-		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-	default:
+	if !redirectStatus(res.StatusCode) {
 		return nil
 	}
 	location := res.Header.Get("Location")

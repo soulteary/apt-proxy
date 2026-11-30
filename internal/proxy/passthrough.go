@@ -159,6 +159,7 @@ func (ap *PackageStruct) acceptTLSRewriteMarker(
 		tracing.SetSpanAttributes(span, map[string]string{
 			"http.status_code": strconv.Itoa(status),
 		})
+		rw.Header().Set("Cache-Control", "no-store")
 		http.Error(rw, msg, status)
 		return nil
 	}
@@ -173,6 +174,15 @@ func (ap *PackageStruct) acceptTLSRewriteMarker(
 	}
 
 	_, allowed := ap.passthrough.Match(origin)
+	if !allowed && ap.currentRouting().officialDebian {
+		status, message := ap.acceptOfficialMarker(r)
+		if status == http.StatusOK {
+			return passthroughRule
+		}
+		if status != 0 {
+			return refuse(status, message)
+		}
+	}
 	if !allowed {
 		// Naming the origin and the setting turns a dead end into an
 		// actionable message: the operator adds one entry and retries.

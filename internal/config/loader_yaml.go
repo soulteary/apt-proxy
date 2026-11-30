@@ -110,6 +110,7 @@ type YAMLConfig struct {
 	Passthrough         []string `yaml:"passthrough"`
 	// Pointer keeps the default of true when the key is omitted.
 	PassthroughFollowRedirects *bool `yaml:"passthrough_follow_redirects"`
+	OfficialHTTPSMarkers       *bool `yaml:"official_https_markers"`
 
 	// UpstreamKeepAlive enables HTTP keep-alive to upstream mirrors.
 	// Pointer to distinguish "user did not set" (nil → leave to defaults
@@ -351,6 +352,7 @@ func yamlConfigToConfig(yamlCfg *YAMLConfig) *Config {
 
 	// Redirects are followed unless the file says otherwise, as on the command line.
 	cfg.PassthroughFollowRedirects = yamlCfg.PassthroughFollowRedirects == nil || *yamlCfg.PassthroughFollowRedirects
+	cfg.OfficialHTTPSMarkers = yamlCfg.OfficialHTTPSMarkers == nil || *yamlCfg.OfficialHTTPSMarkers
 
 	// Apply UpstreamKeepAlive: default to true (matches CLI default) so the
 	// merged base does not silently flip a CLI default of true to YAML's

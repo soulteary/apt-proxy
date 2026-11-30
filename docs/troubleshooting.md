@@ -8,9 +8,9 @@
 
 apt-proxy implements apt-cacher-ng's `HTTPS///` rewrite marker
 (`deb http://HTTPS///example.com/repo ...`): it fetches `https://example.com/repo`
-and caches it. The origin must be on the [passthrough
-allowlist](repository-configuration.md#caching-third-party-archives-passthrough) first, which is what a
-`403` means:
+and caches it. [Official Debian archives](repository-configuration.md#official-debian-https-markers)
+are enabled with Debian by default. For other origins, add the host to the [passthrough
+allowlist](repository-configuration.md#caching-third-party-archives-passthrough):
 
 ```bash
 ./apt-proxy --passthrough=get.docker.com
@@ -21,7 +21,8 @@ to add. Other statuses from a marker URL:
 
 | Status | Meaning |
 |--------|---------|
-| `403` | The origin is not on the allowlist |
+| `403` | No explicit passthrough entry or applicable official Debian marker rule |
+| `502` | Upstream failure, or an official archive redirect that the policy cannot follow |
 | `400` | The marker names no origin (`.../HTTPS///` with nothing after it) |
 | `405` | Not a `GET` or `HEAD` |
 

@@ -117,6 +117,7 @@ sudo apt-get install vim
 
 For HTTPS origins, use supported repository mappings or the
 [`HTTPS///` rewrite marker](docs/repository-configuration.md#apt-cacher-ng-style-host-prefixed-paths).
+When Debian is enabled, [official Debian HTTPS markers](docs/repository-configuration.md#official-debian-https-markers) work without a passthrough entry.
 Setting a generic HTTPS proxy alone does not establish package caching.
 
 ### Verify the proxy

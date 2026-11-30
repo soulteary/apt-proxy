@@ -91,14 +91,14 @@ gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'APT Fixtur
 gpg --batch --export > /fixture/repository.gpg
 gpg --batch --yes --pinentry-mode loopback --passphrase '' --clearsign -o "$dist/InRelease" "$dist/Release"
 gpg --batch --yes --pinentry-mode loopback --passphrase '' --detach-sign -o "$dist/Release.gpg" "$dist/Release"
-openssl req -x509 -newkey rsa:2048 -nodes -keyout /fixture/key.pem -out /fixture/cert.pem -days 2 -subj '/CN=APT Fixture' -addext 'subjectAltName=IP:127.0.0.1' > /dev/null 2>&1
+openssl req -x509 -newkey rsa:2048 -nodes -keyout /fixture/key.pem -out /fixture/cert.pem -days 2 -subj '/CN=APT Fixture' -addext 'subjectAltName=IP:127.0.0.1,DNS:deb.debian.org,DNS:security.debian.org,DNS:cdn-fastly.deb.debian.org' > /dev/null 2>&1
 cp /fixture/cert.pem /usr/local/share/ca-certificates/apt-fixture.crt
 update-ca-certificates
 chmod 644 /fixture/repository.gpg
 python3 /tests/fixture.py > /evidence/origin.log 2>&1 & origin_pid=$!
 for _ in {1..100}; do if curl -fsS http://127.0.0.1:8080/__control/status > /dev/null; then break; fi; sleep .05; done
 start_proxy() {
-  local mirror=$1 tls=${2:-false}
+  local mirror=$1 tls=${2:-false} mode=${3:-ubuntu}
   if [ -n "$proxy_pid" ]; then kill "$proxy_pid"; wait "$proxy_pid"; fi
   # Isolate each phase's cache; prevents an earlier warm hit masking faults.
   local cache_dir; cache_dir=$(mktemp -d /fixture/cache.XXXXXX)
@@ -106,9 +106,9 @@ start_proxy() {
 server:
   host: 127.0.0.1
   port: 3142
-mode: ubuntu
+mode: $mode
 mirrors:
-  ubuntu: "$mirror"
+  $mode: "$mirror"
 cache:
   dir: "$cache_dir"
 tls:
@@ -128,6 +128,48 @@ EOF
 }
 # Use only the fixture's signed archive. No external archive can hide a miss.
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*
+# Drive the two mirror lists from issue 200 through APT's HTTP transport.
+# Pin the regular Debian mirror to an empty path so a distro rewrite fails.
+printf '127.0.0.1 deb.debian.org security.debian.org cdn-fastly.deb.debian.org\n' >> /etc/hosts
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}deb.debian.org,security.debian.org,cdn-fastly.deb.debian.org,127.0.0.1"
+export no_proxy="$NO_PROXY"
+mkdir -p /etc/apt/mirrors /fixture/marker-download
+for archive in debian debian-security; do
+  suite=forky
+  if [ "$archive" = debian-security ]; then suite=forky-security; fi
+  base=/fixture/repo/$archive
+  mkdir -p "$base/dists"
+  cp -a "$dist" "$base/dists/$suite"
+  cp -a /fixture/repo/ubuntu/pool "$base/pool"
+  release="$base/dists/$suite/Release"
+  sed -i "s/^Suite: test$/Suite: $suite/; s/^Codename: test$/Codename: $suite/" "$release"
+  gpg --batch --yes --clearsign -o "$base/dists/$suite/InRelease" "$release"
+  gpg --batch --yes --detach-sign -o "$base/dists/$suite/Release.gpg" "$release"
+  printf 'http://HTTPS///deb.debian.org/%s\n' "$archive" > "/etc/apt/mirrors/$archive.list"
+  printf 'deb [signed-by=/fixture/repository.gpg] mirror+file:/etc/apt/mirrors/%s.list %s main\n' "$archive" "$suite" >> /etc/apt/sources.list
+done
+marker_apt() {
+  apt-get -o Acquire::http::Proxy=http://127.0.0.1:3142 -o APT::Update::Error-Mode=any "$@"
+}
+start_proxy http://127.0.0.1:8080/sentinel/ false debian
+rm -rf /var/lib/apt/lists/*
+marker_apt update
+(cd /fixture/marker-download && marker_apt download apt-proxy-fixture-encoded)
+cmp "/fixture/marker-download/$encoded_deb" "$pool/$encoded_deb"
+curl -fsS http://127.0.0.1:8080/__control/status > /evidence/debian-markers.json
+python3 - <<'CHECK'
+import json
+requests = json.load(open('/evidence/debian-markers.json'))['requests']
+paths = {r['path'] for r in requests if r['host'] == 'cdn-fastly.deb.debian.org'}
+assert '/debian/dists/forky/InRelease' in paths, paths
+assert '/debian-security/dists/forky-security/InRelease' in paths, paths
+assert any(p.endswith('.deb') for p in paths), paths
+CHECK
+sed -i 's/APT proxy fixture/Altered fixture/g' /fixture/repo/debian/dists/forky/InRelease
+start_proxy http://127.0.0.1:8080/sentinel/ false debian
+rm -rf /var/lib/apt/lists/*
+if marker_apt update; then echo 'APT accepted altered Debian marker metadata' >&2; exit 1; fi
+rm -rf /var/lib/apt/lists/*
 cat > /etc/apt/sources.list <<'EOF'
 deb [signed-by=/fixture/repository.gpg] http://127.0.0.1:3142/ubuntu test main
 deb-src [signed-by=/fixture/repository.gpg] http://127.0.0.1:3142/ubuntu test main

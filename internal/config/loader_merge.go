@@ -132,6 +132,9 @@ func MergeConfigsWithExplicit(base, override *Config, ex *cliExplicit) *Config {
 	if ex.PassthroughRedirects {
 		result.PassthroughFollowRedirects = override.PassthroughFollowRedirects
 	}
+	if ex.OfficialHTTPSMarkers {
+		result.OfficialHTTPSMarkers = override.OfficialHTTPSMarkers
+	}
 	if ex.DistributionsConfig && override.DistributionsConfigPath != "" {
 		result.DistributionsConfigPath = override.DistributionsConfigPath
 	}
@@ -310,6 +313,9 @@ func MergeConfigs(base, override *Config) *Config {
 	// override here.
 	if override.PassthroughFollowRedirects {
 		result.PassthroughFollowRedirects = true
+	}
+	if override.OfficialHTTPSMarkers {
+		result.OfficialHTTPSMarkers = true
 	}
 	// UpstreamKeepAlive: override only when override is true (its non-zero
 	// value). The legacy non-explicit merge cannot tell "user wrote false"

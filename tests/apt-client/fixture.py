@@ -46,6 +46,11 @@ class Repository(http.server.BaseHTTPRequestHandler):
             if not head:
                 self.wfile.write(body)
             return
+        if self.server.server_port == 443 and self.headers.get('Host') == 'deb.debian.org':
+            self.send_response(302)
+            self.send_header('Location', 'https://cdn-fastly.deb.debian.org' + self.path)
+            self.end_headers()
+            return
         if path.startswith('/private/'):
             if self.headers.get('Authorization') != 'Basic ' + base64.b64encode(b'fixture:fixture-password').decode():
                 self.send_response(401)
@@ -64,7 +69,7 @@ class Repository(http.server.BaseHTTPRequestHandler):
         etag = '"' + hashlib.sha256(body).hexdigest() + '"'
         with LOCK:
             STATE['paths'].append(path)
-            STATE['requests'].append({'method': 'HEAD' if head else 'GET', 'path': path})
+            STATE['requests'].append({'method': 'HEAD' if head else 'GET', 'path': path, 'host': self.headers.get('Host')})
             STATE['counts'][path] = STATE['counts'].get(path, 0) + 1
             fault = STATE['fault'] if path.endswith('.deb') and not head else ''
             if fault:
@@ -122,5 +127,8 @@ tls = http.server.ThreadingHTTPServer(('127.0.0.1', 8443), Repository)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain('/fixture/cert.pem', '/fixture/key.pem')
 tls.socket = context.wrap_socket(tls.socket, server_side=True)
+official = http.server.ThreadingHTTPServer(('127.0.0.1', 443), Repository)
+official.socket = context.wrap_socket(official.socket, server_side=True)
+threading.Thread(target=official.serve_forever, daemon=True).start()
 threading.Thread(target=tls.serve_forever, daemon=True).start()
 plain.serve_forever()

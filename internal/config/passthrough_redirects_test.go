@@ -96,3 +96,28 @@ func TestMergeConfigsKeepsPassthroughFollowRedirects(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficialHTTPSMarkersSetting(t *testing.T) {
+	const off = "official_https_markers: false\n"
+	for _, tc := range []struct {
+		name, file, env string
+		args            []string
+		want            bool
+	}{
+		{"default", "", "", nil, true}, {"YAML", off, "", nil, false},
+		{"environment overrides YAML", off, "true", nil, true},
+		{"flag overrides environment", "", "true", []string{"--official-https-markers=false"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearConfigEnv(t)
+			t.Setenv(EnvOfficialHTTPSMarkers, tc.env)
+			cfg, err := parseWithConfigFile(t, tc.file, tc.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.OfficialHTTPSMarkers != tc.want {
+				t.Errorf("OfficialHTTPSMarkers = %t, want %t", cfg.OfficialHTTPSMarkers, tc.want)
+			}
+		})
+	}
+}

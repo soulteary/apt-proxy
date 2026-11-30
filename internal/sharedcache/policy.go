@@ -2,6 +2,7 @@
 package sharedcache
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -196,9 +197,30 @@ func (p *Policy) content(req *http.Request) (*mapping, string, string, bool) {
 	return nil, "", "", false
 }
 
+type markerScopeKey struct{}
+
+// WithOfficialMarkerScope keeps downloads made under the Debian marker policy
+// separate from fills made under the operator's passthrough policy.
+func WithOfficialMarkerScope(r *http.Request, scope string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), markerScopeKey{}, scope))
+}
+
+func OfficialMarkerScope(r *http.Request) string {
+	scope, _ := r.Context().Value(markerScopeKey{}).(string)
+	return scope
+}
+
 // RequestKey retains method, relative path, query, and normal Vary handling.
 // Only explicitly mapped SHA256 by-hash indexes can cross origins.
 func (p *Policy) RequestKey(req *http.Request) (httpcache.Key, error) {
+	if scope := OfficialMarkerScope(req); scope != "" {
+		u := *req.URL
+		u.Scheme = "apt-official-v1-" + scope
+		if p != nil && p.coordinated {
+			u.Scheme += "-" + p.process
+		}
+		return httpcache.NewKey(req.Method, &u, req.Header), nil
+	}
 	if m, rel, _, ok := p.content(req); ok {
 		u := &url.URL{Scheme: "apt-content", Host: m.policy, Path: "/" + rel, RawQuery: req.URL.RawQuery, ForceQuery: req.URL.ForceQuery}
 		return httpcache.NewKey(req.Method, u, req.Header), nil

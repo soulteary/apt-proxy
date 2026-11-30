@@ -41,6 +41,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/mirrorhealth"
 	"github.com/soulteary/apt-proxy/internal/passthrough"
 	"github.com/soulteary/apt-proxy/internal/resource"
+	"github.com/soulteary/apt-proxy/internal/sharedcache"
 	"github.com/soulteary/apt-proxy/internal/state"
 )
 
@@ -162,9 +163,10 @@ func NewUpstreamTransport(enableKeepAlive bool) *http.Transport {
 // Reversing the order only mirrors the window. The fix is to build both sides
 // before either goes live, which is what RefreshMirrors now does.
 type routing struct {
-	healthEpoch uint64
-	patterns    []hostPatternEntry
-	rewriters   *URLRewriters
+	officialDebian bool
+	healthEpoch    uint64
+	patterns       []hostPatternEntry
+	rewriters      *URLRewriters
 	// mode is the set of distributions that patterns and rewriters were
 	// built for. It is part of the snapshot so that a refresh which fails
 	// keeps the previous set together with the previous routing.
@@ -187,7 +189,8 @@ type PackageStruct struct {
 
 	// passthrough is the allowlist of third-party origins served unrewritten.
 	// Empty by default: apt-proxy is not an open forward proxy.
-	passthrough *passthrough.List
+	passthrough   *passthrough.List
+	officialScope string
 
 	// routing holds the derived pair ServeHTTP reads: the host patterns a
 	// request matches on, and the rewriters it is handed once matched. They
@@ -215,26 +218,27 @@ type PackageStruct struct {
 
 // Options configures NewPackageStruct.
 type Options struct {
-	Metalink           *metalink.Config
-	Resources          *resource.Manager
-	MirrorHealth       *mirrorhealth.Config
-	UpstreamAccess     *access.UpstreamConfig
-	State              *state.AppState
-	Registry           *distro.Registry
-	CacheDir           string
-	DownloadMaxBytes   int64
-	DownloadTotalBytes int64
-	DownloadTimeout    time.Duration
-	DownloadTempDir    string // directory for unknown-length download spools; empty uses os.TempDir()
-	Logger             *logger.Logger
-	Mode               int            // one distribution type, or distro.TypeAllDistros for all; applies when ModeSet is the zero value
-	ModeSet            distro.ModeSet // the distributions to serve; the zero value defers to Mode
-	EnableKeepAlive    bool
-	Async              bool                                      // when true, use async (non-blocking) benchmarks during construction
-	TransportWrapper   func(http.RoundTripper) http.RoundTripper // trusted verification after policy and mirror selection
-	TransportOverride  http.RoundTripper                         // optional: caller-supplied transport (mainly for tests)
-	Passthrough        *passthrough.List                         // optional: allowlisted third-party origins
-	FollowRedirects    bool                                      // follow the redirects of allowlisted origins instead of passing them to the client
+	DisableOfficialHTTPSMarkers bool
+	Metalink                    *metalink.Config
+	Resources                   *resource.Manager
+	MirrorHealth                *mirrorhealth.Config
+	UpstreamAccess              *access.UpstreamConfig
+	State                       *state.AppState
+	Registry                    *distro.Registry
+	CacheDir                    string
+	DownloadMaxBytes            int64
+	DownloadTotalBytes          int64
+	DownloadTimeout             time.Duration
+	DownloadTempDir             string // directory for unknown-length download spools; empty uses os.TempDir()
+	Logger                      *logger.Logger
+	Mode                        int            // one distribution type, or distro.TypeAllDistros for all; applies when ModeSet is the zero value
+	ModeSet                     distro.ModeSet // the distributions to serve; the zero value defers to Mode
+	EnableKeepAlive             bool
+	Async                       bool                                      // when true, use async (non-blocking) benchmarks during construction
+	TransportWrapper            func(http.RoundTripper) http.RoundTripper // trusted verification after policy and mirror selection
+	TransportOverride           http.RoundTripper                         // optional: caller-supplied transport (mainly for tests)
+	Passthrough                 *passthrough.List                         // optional: allowlisted third-party origins
+	FollowRedirects             bool                                      // follow the redirects of allowlisted origins instead of passing them to the client
 }
 
 // NewPackageStruct constructs a fully wired PackageStruct using the
@@ -276,10 +280,12 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		probeTransport = upstream
 		transport = NewRetryableTransport(upstream)
 	}
-	if opts.FollowRedirects && !opts.Passthrough.Empty() {
+	if !opts.DisableOfficialHTTPSMarkers || (opts.FollowRedirects && !opts.Passthrough.Empty()) {
 		// Innermost of the wrappers below, so that they see one response per
 		// client request: the one at the end of the redirect chain.
-		transport = newRedirectFollower(transport, base, policy, opts.Passthrough, log)
+		follower := newRedirectFollower(transport, base, policy, opts.Passthrough, log)
+		follower.follow = opts.FollowRedirects
+		transport = follower
 	}
 	if opts.MirrorHealth != nil && opts.MirrorHealth.Enabled {
 		for _, repo := range opts.MirrorHealth.Repositories {
@@ -332,7 +338,10 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		Handler: &abortSafeHandler{handler: &httputil.ReverseProxy{
 			Rewrite:   func(*httputil.ProxyRequest) {},
 			Transport: &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes, timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources}, log: log},
-			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
+				if sharedcache.OfficialMarkerScope(req) != "" {
+					w.Header().Set("Cache-Control", "no-store")
+				}
 				log.Error().Err(logsafe.Error(err)).Msg("upstream request failed")
 				if errors.Is(err, resource.ErrAdmission) {
 					w.Header().Set("Retry-After", "1")
@@ -353,11 +362,15 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 			},
 		}},
 	}
+	if !opts.DisableOfficialHTTPSMarkers {
+		ps.officialScope = officialCacheScope(opts.FollowRedirects, opts.UpstreamAccess)
+	}
 	ps.routing.Store(&routing{
-		healthEpoch: health.Epoch(),
-		mode:        mode,
-		patterns:    hostPatternsFromRegistry(opts.Registry, mode),
-		rewriters:   rewriters,
+		officialDebian: ps.officialDebianEnabled(mode),
+		healthEpoch:    health.Epoch(),
+		mode:           mode,
+		patterns:       hostPatternsFromRegistry(opts.Registry, mode),
+		rewriters:      rewriters,
 	})
 	return ps, nil
 }
@@ -609,9 +622,9 @@ func (ap *PackageStruct) currentRouting() *routing {
 
 	entries := hostPatternsFromRegistry(ap.registry, cur.mode)
 	if len(entries) == 0 {
-		return &routing{mode: cur.mode, patterns: defaultPatternsFor(cur.mode), rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
+		return &routing{officialDebian: cur.officialDebian, mode: cur.mode, patterns: defaultPatternsFor(cur.mode), rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
 	}
-	next := &routing{mode: cur.mode, patterns: entries, rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
+	next := &routing{officialDebian: cur.officialDebian, mode: cur.mode, patterns: entries, rewriters: cur.rewriters, healthEpoch: cur.healthEpoch}
 	if ap.routing.CompareAndSwap(cur, next) {
 		return next
 	}
@@ -811,10 +824,11 @@ func (ap *PackageStruct) refreshMirrors(newMode *distro.ModeSet) error {
 		ap.metalink.Refresh()
 	}
 	next := &routing{
-		healthEpoch: ap.mirrorHealth.Reset(),
-		mode:        mode,
-		patterns:    hostPatternsFromRegistry(ap.registry, mode),
-		rewriters:   rewriters,
+		officialDebian: ap.officialDebianEnabled(mode),
+		healthEpoch:    ap.mirrorHealth.Reset(),
+		mode:           mode,
+		patterns:       hostPatternsFromRegistry(ap.registry, mode),
+		rewriters:      rewriters,
 	}
 	ap.routing.Store(next)
 	return nil

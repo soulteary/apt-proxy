@@ -304,22 +304,23 @@ func (s *Server) initialize() error {
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
 			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
 		},
-		MirrorHealth:       s.config.MirrorHealth,
-		Metalink:           s.config.Metalink,
-		UpstreamAccess:     s.config.UpstreamAccess,
-		State:              s.state,
-		Registry:           s.registry,
-		CacheDir:           s.config.CacheDir,
-		DownloadTempDir:    s.downloadTempDir(),
-		DownloadMaxBytes:   s.config.Download.MaxSpoolMB * (1 << 20),
-		DownloadTotalBytes: s.config.Download.TotalSpoolMB * (1 << 20),
-		DownloadTimeout:    time.Duration(s.config.Download.TimeoutSeconds) * time.Second,
-		Logger:             s.log,
-		ModeSet:            s.state.GetProxyMode(),
-		EnableKeepAlive:    s.config.UpstreamKeepAlive,
-		Async:              true,
-		Passthrough:        allowlist,
-		FollowRedirects:    s.config.PassthroughFollowRedirects,
+		MirrorHealth:                s.config.MirrorHealth,
+		Metalink:                    s.config.Metalink,
+		UpstreamAccess:              s.config.UpstreamAccess,
+		State:                       s.state,
+		Registry:                    s.registry,
+		CacheDir:                    s.config.CacheDir,
+		DownloadTempDir:             s.downloadTempDir(),
+		DownloadMaxBytes:            s.config.Download.MaxSpoolMB * (1 << 20),
+		DownloadTotalBytes:          s.config.Download.TotalSpoolMB * (1 << 20),
+		DownloadTimeout:             time.Duration(s.config.Download.TimeoutSeconds) * time.Second,
+		Logger:                      s.log,
+		ModeSet:                     s.state.GetProxyMode(),
+		EnableKeepAlive:             s.config.UpstreamKeepAlive,
+		Async:                       true,
+		Passthrough:                 allowlist,
+		FollowRedirects:             s.config.PassthroughFollowRedirects,
+		DisableOfficialHTTPSMarkers: !s.config.OfficialHTTPSMarkers,
 	})
 	if err != nil {
 		return wrapErr(apperrors.ErrServerInit, "failed to initialize proxy", err)
@@ -328,9 +329,7 @@ func (s *Server) initialize() error {
 
 	// Wrap proxy with cache (request logging is done by the access-log middleware)
 	cacheOptions := &httpcache.HandlerOptions{Logger: s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir()}
-	if identity != nil {
-		cacheOptions.RequestKey = identity.RequestKey
-	}
+	cacheOptions.RequestKey = identity.RequestKey
 	if coordinator != nil {
 		cacheOptions.MissCoordinator = coordinator
 	}
@@ -615,7 +614,7 @@ func (s *Server) logEnabledDistributions() {
 		}
 		sort.Strings(enabled)
 	}
-	s.log.Info().Strs("mode", enabled).Msg("distributions enabled")
+	s.log.Info().Strs("mode", enabled).Bool("official_https_markers", s.config.OfficialHTTPSMarkers).Msg("distributions enabled")
 }
 
 // logPassthrough reports the allowlisted origins at startup. Widening what a

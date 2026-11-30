@@ -50,7 +50,7 @@ func clearConfigEnv(t *testing.T) {
 		EnvCacheMaxSize, EnvCacheTTL, EnvCacheCleanupInterval,
 		EnvDebug, EnvUbuntu, EnvUbuntuPorts, EnvDebian, EnvDebianSecurity,
 		EnvCentOS, EnvAlpine, EnvMirrorElection,
-		EnvTLSEnabled, EnvTLSCertFile, EnvTLSKeyFile, EnvPassthrough, EnvPassthroughFollowRedirects,
+		EnvTLSEnabled, EnvTLSCertFile, EnvTLSKeyFile, EnvPassthrough, EnvPassthroughFollowRedirects, EnvOfficialHTTPSMarkers,
 		EnvAPIKey, EnvAPIRateLimitPerMinute, EnvEnableAPIAuth, EnvTrustedProxies,
 		EnvUpstreamKeepAlive, EnvDistributionsConfig,
 		EnvStorageBackend, EnvS3Endpoint, EnvS3Region, EnvS3Bucket, EnvS3Prefix,
