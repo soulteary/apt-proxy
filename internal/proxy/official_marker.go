@@ -32,7 +32,7 @@ func (ap *PackageStruct) officialDebianEnabled(mode distro.ModeSet) bool {
 	if ap.officialScope == "" || ap.registry == nil || !mode.Has(distro.TypeDebian) {
 		return false
 	}
-	d, ok := ap.registry.GetByID("debian")
+	d, ok := ap.registry.GetByID(distro.DistroDebian)
 	return ok && d.Type == distro.TypeDebian
 }
 

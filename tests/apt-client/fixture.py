@@ -10,7 +10,7 @@ import threading
 import urllib.parse
 
 ROOT = pathlib.Path('/fixture/repo').resolve()
-STATE = {'fault': '', 'counts': {}, 'paths': [], 'requests': [], 'private': 0, 'ranges': 0}
+STATE = {'fault': '', 'counts': {}, 'paths': [], 'requests': [], 'redirects': [], 'private': 0, 'ranges': 0}
 LOCK = threading.Lock()
 
 
@@ -47,6 +47,8 @@ class Repository(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(body)
             return
         if self.server.server_port == 443 and self.headers.get('Host') == 'deb.debian.org':
+            with LOCK:
+                STATE['redirects'].append((path, self.connection.sni_host))
             self.send_response(302)
             self.send_header('Location', 'https://cdn-fastly.deb.debian.org' + self.path)
             self.end_headers()
@@ -69,7 +71,8 @@ class Repository(http.server.BaseHTTPRequestHandler):
         etag = '"' + hashlib.sha256(body).hexdigest() + '"'
         with LOCK:
             STATE['paths'].append(path)
-            STATE['requests'].append({'method': 'HEAD' if head else 'GET', 'path': path, 'host': self.headers.get('Host')})
+            STATE['requests'].append({'method': 'HEAD' if head else 'GET', 'path': path, 'host': self.headers.get('Host'),
+                                      'sni': getattr(self.connection, 'sni_host', None)})
             STATE['counts'][path] = STATE['counts'].get(path, 0) + 1
             fault = STATE['fault'] if path.endswith('.deb') and not head else ''
             if fault:
@@ -126,6 +129,11 @@ plain = http.server.ThreadingHTTPServer(('127.0.0.1', 8080), Repository)
 tls = http.server.ThreadingHTTPServer(('127.0.0.1', 8443), Repository)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain('/fixture/cert.pem', '/fixture/key.pem')
+def record_sni(connection, server_name, _context):
+    connection.sni_host = server_name
+
+
+context.sni_callback = record_sni
 tls.socket = context.wrap_socket(tls.socket, server_side=True)
 official = http.server.ThreadingHTTPServer(('127.0.0.1', 443), Repository)
 official.socket = context.wrap_socket(official.socket, server_side=True)

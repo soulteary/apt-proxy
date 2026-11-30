@@ -2,16 +2,17 @@ package proxy
 
 import (
 	"context"
-	"github.com/soulteary/apt-proxy/internal/sharedcache"
-	httpcache "github.com/soulteary/httpcache-kit/v4"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/soulteary/apt-proxy/internal/distro"
+	"github.com/soulteary/apt-proxy/internal/sharedcache"
+	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
 
 func TestOfficialMarkerOrigin(t *testing.T) {
@@ -204,5 +205,52 @@ func TestOfficialAndExplicitMarkerCacheFills(t *testing.T) {
 	}
 	if got := requestThrough(auto, "GET", marker, nil).Code; got != 403 {
 		t.Fatalf("disabled Debian returned %d from a warm cache", got)
+	}
+}
+
+func TestOfficialMarkerSwitch(t *testing.T) {
+	const target = "http://HTTPS///deb.debian.org/debian/InRelease"
+	const upstream = "https://deb.debian.org/debian/InRelease"
+	for _, tc := range []struct {
+		name             string
+		disabled, listed bool
+		status           int
+	}{
+		{"enabled", false, false, 200}, {"disabled", true, false, 403}, {"explicit", true, true, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hosts []string
+			if tc.listed {
+				hosts = []string{"deb.debian.org"}
+			}
+			n := newScriptedNetwork().on(upstream, scriptedAnswer{status: 200, header: http.Header{}, body: "index"})
+			ps, err := NewPackageStruct(Options{State: newTestState(), Registry: newTestRegistry(), CacheDir: t.TempDir(), TransportOverride: n, Passthrough: redirectAllowlist(t, hosts...), DisableOfficialHTTPSMarkers: tc.disabled})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := requestThrough(ps, "GET", target, nil)
+			wantCalls := 0
+			if tc.status == 200 {
+				wantCalls = 1
+			}
+			if w.Code != tc.status || len(n.requests()) != wantCalls {
+				t.Fatalf("status %d, upstream %v", w.Code, n.urls())
+			}
+		})
+	}
+}
+
+func TestOfficialMarkerRejectsBodiesAndConnectionHeaders(t *testing.T) {
+	ps, seen := passthroughProxy(t)
+	const target = "http://HTTPS///deb.debian.org/debian/file"
+	req := httptest.NewRequest("GET", target, strings.NewReader("body"))
+	w := httptest.NewRecorder()
+	ps.ServeHTTP(w, req)
+	if w.Code != 400 || seen.count != 0 {
+		t.Fatalf("request with body: %d, upstream %d", w.Code, seen.count)
+	}
+	w = requestThrough(ps, "GET", target, http.Header{"Connection": {"If-Range"}, "If-Range": {"private"}, "Range": {"bytes=0-5"}})
+	if w.Code != 200 || seen.header.Get("If-Range") != "" || seen.header.Get("Range") != "bytes=0-5" {
+		t.Fatalf("upstream headers: %d %v", w.Code, seen.header)
 	}
 }

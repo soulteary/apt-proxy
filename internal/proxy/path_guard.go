@@ -25,8 +25,8 @@ import (
 // and net/http's server passes them to handlers unchanged.
 //
 // apt-cacher-ng's HTTPS/// marker contains empty segments by design and is
-// exempt; PackageStruct still checks its origin against the passthrough
-// allowlist before contacting it.
+// exempt. The marker handler checks the passthrough allowlist or validates
+// the named official archive and its escaped path before routing.
 func GuardRequestPath(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ambiguousRequestPath(r) {

@@ -159,8 +159,10 @@ cmp "/fixture/marker-download/$encoded_deb" "$pool/$encoded_deb"
 curl -fsS http://127.0.0.1:8080/__control/status > /evidence/debian-markers.json
 python3 - <<'CHECK'
 import json
-requests = json.load(open('/evidence/debian-markers.json'))['requests']
-paths = {r['path'] for r in requests if r['host'] == 'cdn-fastly.deb.debian.org'}
+evidence = json.load(open('/evidence/debian-markers.json'))
+cdn = 'cdn-fastly.deb.debian.org'
+paths = {r['path'] for r in evidence['requests'] if r['host'] == r['sni'] == cdn}
+assert paths <= {path for path, sni in evidence['redirects'] if sni == 'deb.debian.org'}, paths
 assert '/debian/dists/forky/InRelease' in paths, paths
 assert '/debian-security/dists/forky-security/InRelease' in paths, paths
 assert any(p.endswith('.deb') for p in paths), paths
@@ -186,7 +188,8 @@ apt-get -o Acquire::Retries=2 -o Acquire::By-Hash=force update
 curl -fsS http://127.0.0.1:8080/__control/status > /evidence/by-hash.json
 python3 - <<'PY'
 import json
-assert any('/by-hash/SHA256/' in p for p in json.load(open('/evidence/by-hash.json'))['paths'])
+assert any(p.startswith('/ubuntu/') and '/by-hash/SHA256/' in p
+           for p in json.load(open('/evidence/by-hash.json'))['paths'])
 PY
 rm -rf /var/lib/apt/lists/*
 curl -fsS http://127.0.0.1:8080/__control/status > /evidence/gzip-before.json

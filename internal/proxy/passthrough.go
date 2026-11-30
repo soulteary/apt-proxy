@@ -143,8 +143,8 @@ func (ap *PackageStruct) matchPassthrough(r *http.Request) *distro.Rule {
 // acceptTLSRewriteMarker decides what to do with a request carrying the
 // apt-cacher-ng HTTPS/// marker, and points it at the origin when allowed.
 //
-// The marker is exactly a request to fetch an arbitrary origin over TLS, so it
-// is gated by the same allowlist as ordinary passthrough. Returning a rule
+// Explicit passthrough entries take precedence over implicit access to the
+// official Debian archives. Returning a rule
 // means the caller should serve the request; a nil return means the refusal
 // has already been written.
 func (ap *PackageStruct) acceptTLSRewriteMarker(
