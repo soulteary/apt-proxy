@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-01
+
 - Accept anonymous `HTTPS///` requests for the official Debian main and security archives when Debian is enabled. These requests use the named HTTPS origin, including on installations with a pinned mirror. Set `official_https_markers: false` and restart to retain explicit-only authorization. Remove the new key before rolling back to a release that does not recognize it. See [repository configuration](docs/repository-configuration.md#official-debian-https-markers).
+- Fix cold package downloads that stalled for HTTP/1.x clients using the standard Debian APT user agent.
+- Refresh official Debian marker eligibility when the distribution registry is populated after startup.
+
+See the [upgrade notes](docs/releases/v0.20.2.md).
 
 ## [0.20.1] - 2026-11-26
 

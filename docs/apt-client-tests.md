@@ -7,6 +7,12 @@ generates an ephemeral signing key and TLS certificate, and starts the actual
 apt-proxy binary. Bootstrap tools are installed while building the image;
 all repository tests use only the local signed fixture.
 
+CI also runs the fixture with Bookworm and Forky APT clients using two
+`mirror+file` lists and an HTTP proxy. The lists name the Debian main and
+security archives through `HTTPS///`. The fixture checks all four suites
+reported in [#200](https://github.com/soulteary/apt-proxy/issues/200), the
+first package download and APT's rejection of altered signed metadata.
+
 The suite exercises signed `apt-get update`, forced SHA256 by-hash, gzip path
 fallback, `apt-get install`, source dependency downloads, byte-checked ranges,
 503 retries and interrupted package transfers, and authenticated HTTPS on both

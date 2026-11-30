@@ -17,8 +17,8 @@
 APT Proxy is a lightweight, high-performance caching proxy for package managers. It accelerates package downloads by caching frequently used packages locally, dramatically reducing download times for subsequent installations. Whether you're managing multiple servers, building Docker images, or working in bandwidth-constrained environments, APT Proxy helps you save time and bandwidth.
 
 This README is the project entry point. The latest documented release is
-[v0.20.1](https://github.com/soulteary/apt-proxy/releases/tag/v0.20.1);
-read its [upgrade notes](docs/releases/v0.20.1.md) when updating an older deployment.
+[v0.20.2](https://github.com/soulteary/apt-proxy/releases/tag/v0.20.2);
+read its [upgrade notes](docs/releases/v0.20.2.md) when updating an older deployment.
 
 ### Key Features
 
@@ -46,7 +46,7 @@ macOS (`amd64`, `arm64`). Releases provide binary archives and Linux
 Docker Hub and GHCR publish `linux/amd64`, `linux/arm64` and `linux/arm/v7` images.
 ARMv6 has binary archives and Linux packages, but no container image.
 
-The v0.19.4 [release gate](https://github.com/soulteary/apt-proxy/actions/runs/40728681270)
+The v0.20.2 [release gate](https://github.com/soulteary/apt-proxy/actions/runs/46523444809)
 passed **18 real package-manager clients on Linux AMD64**:
 
 - APT: Debian 12/13 and Ubuntu 22.04/24.04/26.04.
@@ -79,7 +79,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.20.1
+  soulteary/apt-proxy:v0.20.2
 ```
 
 The named volume is mounted at the image's actual cache path,
@@ -283,7 +283,7 @@ curl -fsS -X POST -H "X-API-Key: $APT_PROXY_API_KEY" \
 
 For `403`/`404`, routing changes or cache misses, start with
 [troubleshooting](docs/troubleshooting.md). Historical migrations stay in that
-guide and the [release notes](docs/releases/v0.20.1.md), rather than in the startup recipe.
+guide and the [release notes](docs/releases/v0.20.2.md), rather than in the startup recipe.
 
 <!-- Preserve previously published README section links. -->
 <a id="architecture"></a>

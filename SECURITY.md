@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-The project currently publishes 0.x releases; v0.19.4 is the current release.
+The project publishes 0.x releases.
 Use the [latest published release](https://github.com/soulteary/apt-proxy/releases/latest)
 and review its upgrade notes when applying fixes. There is no published 1.x
 release to upgrade to.

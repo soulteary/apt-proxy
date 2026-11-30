@@ -1,6 +1,6 @@
 # CentOS Metalink repositories
 
-Available in v0.19.0 and later, including the current v0.19.4 release.
+Available in v0.19.0 and later.
 [PR #158](https://github.com/soulteary/apt-proxy/pull/158) introduced the endpoint;
 v0.18.0 binaries do not expose it. See
 [verified support and version availability](client-support.md).

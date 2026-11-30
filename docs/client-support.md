@@ -7,11 +7,11 @@ configure every distribution's public repositories.
 
 ## Evidence and version availability
 
-On **2026-10-29 (Asia/Shanghai)**, all **18 Linux AMD64 client images** passed the
-[v0.19.4 release gate](https://github.com/soulteary/apt-proxy/actions/runs/40728681270)
+On **2026-12-01 (Asia/Shanghai)**, all **18 Linux AMD64 client images** passed the
+[v0.20.2 release gate](https://github.com/soulteary/apt-proxy/actions/runs/46523444809)
 against proxy source commit
-[`028d5a49c9ab1a1f338f0c7eca5243e602972651`](https://github.com/soulteary/apt-proxy/commit/028d5a49c9ab1a1f338f0c7eca5243e602972651).
-The run's `client-summary-40728681270-1` artifact records all clients as passed,
+[`ab70689251fd74b4cea54823777d617d4e4628e2`](https://github.com/soulteary/apt-proxy/commit/ab70689251fd74b4cea54823777d617d4e4628e2).
+The run's `client-summary-46523444809-1` artifact records all clients as passed,
 with a successful matrix and overall evidence gate. Every client refreshed
 signed repository metadata, installed and verified a package, cleared its own
 cache and reinstalled without increasing origin package GET counts.
