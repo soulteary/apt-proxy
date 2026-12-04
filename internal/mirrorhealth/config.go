@@ -49,9 +49,8 @@ func (cfg *Config) Validate() error {
 	if cfg == nil {
 		return nil
 	}
-	n := cfg.defaults()
-	if n.FailureThreshold < 1 || n.FailureThreshold > 20 || n.CooldownSeconds < 1 || n.CooldownSeconds > 3600 || n.ProbeTimeoutSeconds < 1 || n.ProbeTimeoutSeconds > 30 || n.MaxManifestBytes < 1 || n.MaxManifestBytes > 8<<20 || n.SnapshotMaxAgeSeconds < 1 || n.SnapshotMaxAgeSeconds > 86400 {
-		return fmt.Errorf("mirror_health: limits outside supported bounds")
+	if err := cfg.validateLimits(); err != nil {
+		return err
 	}
 	if len(cfg.Repositories) > 32 || (cfg.Enabled && len(cfg.Repositories) == 0) {
 		return fmt.Errorf("mirror_health: configure 1..32 repositories when enabled")
@@ -62,29 +61,8 @@ func (cfg *Config) Validate() error {
 			return fmt.Errorf("mirror_health: repository IDs must be nonempty and unique")
 		}
 		ids[repo.ID] = true
-		if len(repo.Mirrors) < 2 || len(repo.Mirrors) > 8 {
-			return fmt.Errorf("mirror_health: repository %s requires 2..8 mirrors", repo.ID)
-		}
-		var bases []*url.URL
-		for _, raw := range repo.Mirrors {
-			u, err := parseBase(raw)
-			if err != nil {
-				return fmt.Errorf("mirror_health: repository %s has an invalid mirror base: %w", repo.ID, err)
-			}
-			for _, prev := range bases {
-				if sameOrigin(u, prev) && (strings.HasPrefix(u.EscapedPath(), prev.EscapedPath()) || strings.HasPrefix(prev.EscapedPath(), u.EscapedPath())) {
-					return fmt.Errorf("mirror_health: repository %s has duplicate or overlapping mirror bases", repo.ID)
-				}
-			}
-			bases = append(bases, u)
-		}
-		if len(repo.PublicQueryKeys) > 32 {
-			return fmt.Errorf("mirror_health: too many public query keys")
-		}
-		for _, key := range repo.PublicQueryKeys {
-			if key == "" || sensitiveKey(key) {
-				return fmt.Errorf("mirror_health: public query keys cannot name credentials")
-			}
+		if err := validateMirrorRepository(repo); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -113,4 +91,40 @@ func sensitiveKey(key string) bool {
 		}
 	}
 	return false
+}
+
+func (cfg Config) validateLimits() error {
+	n := cfg.defaults()
+	if n.FailureThreshold < 1 || n.FailureThreshold > 20 || n.CooldownSeconds < 1 || n.CooldownSeconds > 3600 || n.ProbeTimeoutSeconds < 1 || n.ProbeTimeoutSeconds > 30 || n.MaxManifestBytes < 1 || n.MaxManifestBytes > 8<<20 || n.SnapshotMaxAgeSeconds < 1 || n.SnapshotMaxAgeSeconds > 86400 {
+		return fmt.Errorf("mirror_health: limits outside supported bounds")
+	}
+	return nil
+}
+
+func validateMirrorRepository(repo Repository) error {
+	if len(repo.Mirrors) < 2 || len(repo.Mirrors) > 8 {
+		return fmt.Errorf("mirror_health: repository %s requires 2..8 mirrors", repo.ID)
+	}
+	var bases []*url.URL
+	for _, raw := range repo.Mirrors {
+		u, err := parseBase(raw)
+		if err != nil {
+			return fmt.Errorf("mirror_health: repository %s has an invalid mirror base: %w", repo.ID, err)
+		}
+		for _, prev := range bases {
+			if sameOrigin(u, prev) && (strings.HasPrefix(u.EscapedPath(), prev.EscapedPath()) || strings.HasPrefix(prev.EscapedPath(), u.EscapedPath())) {
+				return fmt.Errorf("mirror_health: repository %s has duplicate or overlapping mirror bases", repo.ID)
+			}
+		}
+		bases = append(bases, u)
+	}
+	if len(repo.PublicQueryKeys) > 32 {
+		return fmt.Errorf("mirror_health: too many public query keys")
+	}
+	for _, key := range repo.PublicQueryKeys {
+		if key == "" || sensitiveKey(key) {
+			return fmt.Errorf("mirror_health: public query keys cannot name credentials")
+		}
+	}
+	return nil
 }
