@@ -7,8 +7,8 @@
     "skipped": 1
   },
   "coverage": {
-    "covered_statements": 6165,
-    "total_statements": 6363,
+    "covered_statements": 6171,
+    "total_statements": 6369,
     "percentage": 96.89,
     "threshold": 95
   },
@@ -88,7 +88,7 @@
       "status": "pass",
       "tests": 29,
       "failed": 0,
-      "coverage": 96.67
+      "coverage": 96.72
     },
     {
       "name": "internal/mirrors",

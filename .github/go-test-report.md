@@ -25,7 +25,7 @@
 | internal/errors | pass | 16 | 0 | 98.57% |
 | internal/logsafe | pass | 5 | 0 | 100.00% |
 | internal/metalink | pass | 21 | 0 | 98.17% |
-| internal/mirrorhealth | pass | 29 | 0 | 96.67% |
+| internal/mirrorhealth | pass | 29 | 0 | 96.72% |
 | internal/mirrors | pass | 24 | 0 | 97.89% |
 | internal/passthrough | pass | 6 | 0 | 100.00% |
 | internal/proxy | pass | 222 | 0 | 96.67% |
