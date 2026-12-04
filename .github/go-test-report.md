@@ -31,7 +31,7 @@
 | internal/proxy | pass | 222 | 0 | 96.67% |
 | internal/repository | pass | 30 | 0 | 95.49% |
 | internal/resource | pass | 10 | 0 | 98.02% |
-| internal/sharedcache | pass | 31 | 0 | 96.24% |
+| internal/sharedcache | pass | 31 | 0 | 96.28% |
 | internal/state | pass | 14 | 0 | 100.00% |
 | internal/storage | pass | 14 | 0 | 100.00% |
 | internal/storage/s3vfs | pass | 24 | 0 | 95.74% |
