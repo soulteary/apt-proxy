@@ -178,23 +178,31 @@ func (p *Policy) content(req *http.Request) (*mapping, string, string, bool) {
 			continue
 		}
 		rel := strings.TrimPrefix(req.URL.EscapedPath(), m.base.EscapedPath())
-		parts := strings.Split(rel, "/")
-		if len(parts) < 6 || parts[0] != "dists" || parts[1] == "" || parts[len(parts)-3] != "by-hash" || parts[len(parts)-2] != "SHA256" {
+		digest, ok := byHashDigest(rel)
+		if !ok {
 			return nil, "", "", false
 		}
-		for _, part := range parts {
-			if part == "" || part == "." || part == ".." || strings.Contains(part, "%") {
-				return nil, "", "", false
-			}
-		}
-		digest := parts[len(parts)-1]
-		decoded, err := hex.DecodeString(digest)
-		if err != nil || len(decoded) != sha256.Size {
-			return nil, "", "", false
-		}
-		return m, rel, strings.ToLower(digest), true
+		return m, rel, digest, true
 	}
 	return nil, "", "", false
+}
+
+func byHashDigest(rel string) (string, bool) {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 6 || parts[0] != "dists" || parts[1] == "" || parts[len(parts)-3] != "by-hash" || parts[len(parts)-2] != "SHA256" {
+		return "", false
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.Contains(part, "%") {
+			return "", false
+		}
+	}
+	digest := parts[len(parts)-1]
+	decoded, err := hex.DecodeString(digest)
+	if err != nil || len(decoded) != sha256.Size {
+		return "", false
+	}
+	return strings.ToLower(digest), true
 }
 
 type markerScopeKey struct{}
