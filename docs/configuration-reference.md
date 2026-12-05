@@ -193,6 +193,8 @@ cache:
   ttl_hours: 168
   cleanup_interval_min: 60
   integrity: sha256          # default; optional none, see cache integrity
+  verified_snapshots: false   # native disk, 8 MiB/object and 32 MiB total
+  vary_metadata_lookup: false # verify the selected variant before delivery
 
 # YAML-only shared download/copy budget; zero selects the defaults.
 resources:
@@ -275,7 +277,7 @@ distributions_config: ./config/distributions.yaml
 
 **Strict parsing:** the file must be a single YAML document that uses the documented field names. Unknown fields, such as `download_allow_cidr` instead of `download_allow_cidrs`, are rejected with a line number and field name rather than ignored. An empty file is valid and selects the defaults. Anchors and merges within recognized fields are supported; extra top-level anchor-helper keys are not.
 
-**Note:** the cache section uses the human-friendly fields shown above (`dir`, `max_size_gb`, `ttl_hours`, `cleanup_interval_min`, `integrity`); the raw byte/duration fields (`max_size`, `ttl`, `cleanup_interval`) are internal representations and are **not** read from YAML.
+**Note:** the cache section uses the human-friendly fields shown above (`dir`, `max_size_gb`, `ttl_hours`, `cleanup_interval_min`, `integrity`, `verified_snapshots`, `vary_metadata_lookup`); the raw byte/duration fields (`max_size`, `ttl`, `cleanup_interval`) are internal representations and are **not** read from YAML.
 
 For the three cache size/TTL/cleanup fields, omitted or nonpositive YAML values
 retain the normal defaults (10 GiB, 168 hours and 60 minutes). Explicit CLI or

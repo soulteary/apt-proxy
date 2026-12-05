@@ -63,6 +63,8 @@ cache:
   # Default private SHA256 records; complete-body verification precedes a hit.
   # "none" opts out in ordinary mode; shared_cache always requires SHA256.
   integrity: sha256
+  verified_snapshots: false
+  vary_metadata_lookup: false
 
 # Shared payload-copy and active-download admission (YAML-only).
 # MiB units. Zero selects these bounded defaults; this is not a total RSS limit.

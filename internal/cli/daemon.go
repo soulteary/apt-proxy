@@ -369,7 +369,10 @@ func (s *Server) initialize() error {
 	s.proxy = ps
 
 	// Wrap proxy with cache (request logging is done by the access-log middleware)
-	cacheOptions := &httpcache.HandlerOptions{Logger: s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir()}
+	cacheOptions := &httpcache.HandlerOptions{
+		Logger: s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
+		VaryMetadataLookup: s.diskCacheOption(s.config.Cache.VaryMetadataLookup),
+	}
 	cacheOptions.RequestKey = identity.RequestKey
 	if coordinator != nil {
 		cacheOptions.MissCoordinator = coordinator
@@ -479,6 +482,10 @@ func (s *Server) initCache(cacheConfig *httpcache.CacheConfig) (httpcache.Extend
 func (s *Server) buildCacheConfig() *httpcache.CacheConfig {
 	cacheConfig := httpcache.DefaultCacheConfig()
 	applyCacheIntegrity(cacheConfig, s.config.Cache.Integrity)
+	if s.diskCacheOption(s.config.Cache.VerifiedSnapshots) {
+		cacheConfig.VerifiedSnapshotMaxBytes = 8 << 20
+		cacheConfig.VerifiedSnapshotBudgetBytes = 32 << 20
+	}
 
 	// The loader resolves omitted defaults and preserves explicit CLI/ENV zeros.
 	// Passing those zeros through disables the corresponding backend limit.

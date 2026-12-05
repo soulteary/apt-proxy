@@ -39,9 +39,7 @@ func MergeConfigsWithExplicit(base, override *Config, ex *cliExplicit) *Config {
 		result.SharedCache = override.SharedCache
 	}
 	mergeResourceConfig(&result.Resources, override.Resources)
-	if override.Cache.Integrity != "" {
-		result.Cache.Integrity = override.Cache.Integrity
-	}
+	mergeCacheReadSettings(&result.Cache, override.Cache)
 	if override.MirrorHealth != nil {
 		result.MirrorHealth = override.MirrorHealth
 	}
@@ -217,9 +215,7 @@ func MergeConfigs(base, override *Config) *Config {
 		result.SharedCache = override.SharedCache
 	}
 	mergeResourceConfig(&result.Resources, override.Resources)
-	if override.Cache.Integrity != "" {
-		result.Cache.Integrity = override.Cache.Integrity
-	}
+	mergeCacheReadSettings(&result.Cache, override.Cache)
 	if override.MirrorHealth != nil {
 		result.MirrorHealth = override.MirrorHealth
 	}
@@ -395,4 +391,16 @@ func MergeConfigs(base, override *Config) *Config {
 	}
 
 	return &result
+}
+
+func mergeCacheReadSettings(dst *CacheConfig, src CacheConfig) {
+	if src.Integrity != "" {
+		dst.Integrity = src.Integrity
+	}
+	if src.VerifiedSnapshots != nil {
+		dst.VerifiedSnapshots = src.VerifiedSnapshots
+	}
+	if src.VaryMetadataLookup != nil {
+		dst.VaryMetadataLookup = src.VaryMetadataLookup
+	}
 }

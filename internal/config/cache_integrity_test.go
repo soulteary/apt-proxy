@@ -33,3 +33,32 @@ func TestCacheIntegrityYAMLAndExplicitOptOut(t *testing.T) {
 		t.Fatal("unknown checksum policy accepted")
 	}
 }
+
+func TestDiskLookupOptionsMerge(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml             string
+		wantVerified, wantVary bool
+	}{
+		{"absent", "cache: {}\n", true, true},
+		{"disabled", "cache: {verified_snapshots: false, vary_metadata_lookup: false}\n", false, false},
+		{"independent", "cache: {verified_snapshots: false, vary_metadata_lookup: true}\n", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "proxy.yaml")
+			if err := os.WriteFile(p, []byte(tc.yaml), 0600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := LoadConfigFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			on := true
+			for _, mask := range []*cliExplicit{nil, {}} {
+				merged := MergeConfigsWithExplicit(&Config{Cache: CacheConfig{VerifiedSnapshots: &on, VaryMetadataLookup: &on}}, file, mask)
+				if merged.Cache.VerifiedSnapshots == nil || *merged.Cache.VerifiedSnapshots != tc.wantVerified || merged.Cache.VaryMetadataLookup == nil || *merged.Cache.VaryMetadataLookup != tc.wantVary {
+					t.Fatalf("cache lookup options lost in merge: %+v", merged.Cache)
+				}
+			}
+		})
+	}
+}

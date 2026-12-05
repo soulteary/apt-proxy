@@ -123,3 +123,90 @@ func TestProductionChecksumLegacyMigrationAndExplicitOptOut(t *testing.T) {
 		t.Fatalf("private digest missing after migration: %q %v", raw, err)
 	}
 }
+
+func TestProductionVaryLookupAcrossRestart(t *testing.T) {
+	const path = "/ubuntu/pool/main/v/vary/vary_1_amd64.deb"
+	const en, fr = "english", "fr-body"
+	var calls atomic.Int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Vary", "Accept-Language")
+		if r.Header.Get("Accept-Language") == "fr" {
+			_, _ = io.WriteString(w, fr)
+			return
+		}
+		_, _ = io.WriteString(w, en)
+	}))
+	defer origin.Close()
+	for _, tc := range []struct {
+		name  string
+		fast  *bool
+		label string
+	}{{"strict", nil, "MISS"}, {"metadata", new(true), "HIT"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			start := func() *Server {
+				cfg := withTestMirrors(&config.Config{CacheDir: dir, Mode: distro.TypeUbuntu, Cache: config.CacheConfig{VerifiedSnapshots: new(true), VaryMetadataLookup: tc.fast}})
+				cfg.Mirrors.Ubuntu = origin.URL + "/ubuntu/"
+				srv, err := NewServer(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = srv.shutdown() })
+				return srv
+			}
+			issue := func(srv *Server, lang, want, label string) {
+				t.Helper()
+				req := httptest.NewRequest("GET", path, nil)
+				req.Header.Set("Accept-Language", lang)
+				res, err := srv.testRequest(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(res.Body)
+				_ = res.Body.Close()
+				httpcache.Writes.Wait()
+				if err != nil || res.StatusCode != 200 || res.Header.Get("X-Cache") != label || string(body) != want {
+					t.Fatalf("language %s: status=%d cache=%s body=%q err=%v", lang, res.StatusCode, res.Header.Get("X-Cache"), body, err)
+				}
+			}
+			srv := start()
+			issue(srv, "en", en, "MISS")
+			issue(srv, "fr", fr, "MISS")
+			issue(srv, "en", en, "HIT")
+			if err := srv.shutdown(); err != nil {
+				t.Fatal(err)
+			}
+			files, err := os.ReadDir(filepath.Join(dir, "body", "v1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			damaged := 0
+			for _, file := range files {
+				p := filepath.Join(dir, "body", "v1", file.Name())
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(b) == fr {
+					if err = os.WriteFile(p, []byte("damaged"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					damaged++
+				}
+			}
+			if damaged != 2 {
+				t.Fatalf("expected the base and French bodies to match, found %d", damaged)
+			}
+			srv = start()
+			before := calls.Load()
+			issue(srv, "en", en, tc.label)
+			got := calls.Load() - before
+			if (tc.label == "HIT" && got != 0) || (tc.label == "MISS" && got != 1) {
+				t.Fatalf("English request reached origin %d times", got)
+			}
+			issue(srv, "fr", fr, "MISS")
+		})
+	}
+}

@@ -65,11 +65,6 @@ func (c *LockedCache) RetrieveForRecheck(key string) (*httpcache.Resource, error
 }
 
 func (c *LockedCache) retrieve(key string, recheck bool) (*httpcache.Resource, error) {
-	release, err := c.hold(context.Background(), []string{key})
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	retrieve := c.ExtendedCache.Retrieve
 	if recheck {
 		if cache, ok := c.ExtendedCache.(interface {
@@ -78,14 +73,7 @@ func (c *LockedCache) retrieve(key string, recheck bool) (*httpcache.Resource, e
 			retrieve = cache.RetrieveForRecheck
 		}
 	}
-	res, err := retrieve(key)
-	if err != nil {
-		return nil, err
-	}
-	if at, ok := c.staleAtLocked(key); ok && !res.StoredAfter(at) {
-		res.MarkStale()
-	}
-	return res, nil
+	return c.readLocked([]string{key}, func() (*httpcache.Resource, error) { return retrieve(key) })
 }
 func (c *LockedCache) Store(res *httpcache.Resource, keys ...string) error {
 	return c.StoreContext(context.Background(), res, keys...)
