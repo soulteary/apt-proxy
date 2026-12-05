@@ -31,6 +31,10 @@ const (
 	EnvAlpine         = "APT_PROXY_ALPINE"
 	EnvMirrorElection = "APT_PROXY_MIRROR_ELECTION"
 
+	EnvRankingPackages     = "APT_PROXY_RANKING_PACKAGES"
+	EnvRankingClients      = "APT_PROXY_RANKING_CLIENTS"
+	EnvRankingClientSource = "APT_PROXY_RANKING_CLIENT_SOURCE"
+
 	// Cache configuration environment variables
 	EnvCacheMaxSize         = "APT_PROXY_CACHE_MAX_SIZE"
 	EnvCacheTTL             = "APT_PROXY_CACHE_TTL"

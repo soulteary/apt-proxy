@@ -15,9 +15,11 @@ import (
 type observationKey struct{}
 
 type observation struct {
-	recorder Recorder
-	group    Group
-	bypass   bool
+	recorder    Recorder
+	group       Group
+	bypass      bool
+	packages    bool
+	packagePath string
 }
 
 // Attribute attaches the group chosen by routing before any upstream work begins.
@@ -25,6 +27,16 @@ type observation struct {
 func Attribute(ctx context.Context, group Group) {
 	if obs, ok := ctx.Value(observationKey{}).(*observation); ok {
 		obs.group = group
+	}
+}
+
+// AttributeRepository retains the accepted route for package classification.
+func AttributeRepository(r *http.Request, id string) {
+	if obs, ok := r.Context().Value(observationKey{}).(*observation); ok {
+		obs.group = Group{Kind: "repository", ID: id}
+		if obs.packages {
+			obs.packagePath = r.URL.EscapedPath()
+		}
 	}
 }
 
@@ -39,7 +51,16 @@ func MarkSkip(ctx context.Context) {
 // returned function belongs in a defer so that a streaming abort retains its
 // partial response. The upstream response body is metered separately.
 func ObserveRequest(ctx context.Context, w http.ResponseWriter, method string, recorder Recorder) (context.Context, http.ResponseWriter, func()) {
-	obs := &observation{recorder: recorder}
+	return observeRequest(ctx, w, method, recorder, nil, nil)
+}
+
+// ObserveRepositoryRequest shares the final-response counter with the rankings.
+func ObserveRepositoryRequest(r *http.Request, w http.ResponseWriter, recorder Recorder, ranks *RankingObserver) (context.Context, http.ResponseWriter, func()) {
+	return observeRequest(r.Context(), w, r.Method, recorder, ranks, r)
+}
+
+func observeRequest(ctx context.Context, w http.ResponseWriter, method string, recorder Recorder, ranks *RankingObserver, req *http.Request) (context.Context, http.ResponseWriter, func()) {
+	obs := &observation{recorder: recorder, packages: ranks != nil && ranks.packages && method == http.MethodGet}
 	outcome := Other
 	var finalStatus int
 	var written uint64
@@ -117,7 +138,12 @@ func ObserveRequest(ctx context.Context, w http.ResponseWriter, method string, r
 			if finalStatus == 0 && ctx.Err() == nil {
 				commit(http.StatusOK)
 			}
-			recorder.RecordResponse(obs.group, outcome, written)
+			if recorder != nil {
+				recorder.RecordResponse(obs.group, outcome, written)
+			}
+			if ranks != nil {
+				ranks.record(req, obs, outcome, finalStatus, written)
+			}
 		}
 	}
 }
@@ -133,7 +159,7 @@ func (t UpstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil || res == nil || res.Body == nil || res.Body == http.NoBody || res.StatusCode == http.StatusSwitchingProtocols {
 		return res, err
 	}
-	if obs, ok := req.Context().Value(observationKey{}).(*observation); ok && obs.group.Kind != "" {
+	if obs, ok := req.Context().Value(observationKey{}).(*observation); ok && obs.recorder != nil && obs.group.Kind != "" {
 		res.Body = &upstreamBody{ReadCloser: res.Body, recorder: obs.recorder, group: obs.group}
 	}
 	return res, err

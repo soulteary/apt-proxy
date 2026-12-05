@@ -38,6 +38,9 @@ func defineFlags(flags *flag.FlagSet) {
 	flags.Bool("debug", false, "whether to output debugging logging")
 	flags.String("cachedir", DefaultCacheDir, "the dir to store cache data in")
 	flags.String("statistics-mode", "auto", "repository traffic history: auto, memory or off")
+	flags.Bool("ranking-packages", false, "collect popular cached packages for authenticated reports")
+	flags.Bool("ranking-clients", false, "collect pseudonymous client rankings for authenticated reports")
+	flags.String("ranking-client-source", "peer", "client ranking address source: peer or trusted_proxy")
 	flags.String("statistics-dir", "", "instance-local directory for repository traffic history")
 	flags.String("ubuntu", "", "the ubuntu mirror for fetching packages")
 	flags.String("ubuntu-ports", "", "the ubuntu ports mirror for fetching packages")
@@ -114,7 +117,7 @@ var flagGroups = []struct {
 	},
 	{
 		title: "Traffic statistics",
-		flags: []string{"statistics-mode", "statistics-dir"},
+		flags: []string{"statistics-mode", "statistics-dir", "ranking-packages", "ranking-clients", "ranking-client-source"},
 	},
 	{
 		title: "Cache (used when storage backend is \"disk\")",
@@ -239,6 +242,9 @@ func splitCommaList(raw string) []string {
 type cliExplicit struct {
 	StatisticsMode        bool
 	StatisticsDir         bool
+	RankingPackages       bool
+	RankingClients        bool
+	RankingClientSource   bool
 	Debug                 bool
 	CacheDir              bool
 	Mode                  bool
@@ -343,6 +349,9 @@ func flagVisited(flags *flag.FlagSet, name string) bool {
 func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheDir string, defaultCacheMaxSizeGB int64, defaultCacheTTLHours, defaultCacheCleanupIntervalMin int) (*Config, *cliExplicit) {
 	ex := &cliExplicit{
 		StatisticsMode:        flagOrEnvSet(flags, "statistics-mode", EnvStatisticsMode),
+		RankingPackages:       flagOrEnvSet(flags, "ranking-packages", EnvRankingPackages),
+		RankingClients:        flagOrEnvSet(flags, "ranking-clients", EnvRankingClients),
+		RankingClientSource:   flagOrEnvSet(flags, "ranking-client-source", EnvRankingClientSource),
 		StatisticsDir:         flagOrEnvSet(flags, "statistics-dir", EnvStatisticsDir),
 		Debug:                 flagOrEnvValueSet(flags, "debug", EnvDebug),
 		CacheDir:              flagOrEnvSet(flags, "cachedir", EnvCacheDir),
@@ -458,6 +467,11 @@ func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheD
 
 	config := &Config{
 		Statistics: StatisticsConfig{
+			Rankings: RankingsConfig{
+				Packages:     configutil.ResolveBool(flags, "ranking-packages", EnvRankingPackages, false),
+				Clients:      configutil.ResolveBool(flags, "ranking-clients", EnvRankingClients, false),
+				ClientSource: configutil.ResolveString(flags, "ranking-client-source", EnvRankingClientSource, "", true),
+			},
 			Mode: configutil.ResolveString(flags, "statistics-mode", EnvStatisticsMode, "auto", true),
 			Dir:  configutil.ResolveString(flags, "statistics-dir", EnvStatisticsDir, "", true),
 		},

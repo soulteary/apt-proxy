@@ -42,6 +42,9 @@ func main() {
 // verified without terminating the caller.
 func run() error {
 	cli.SetBuildInfo(version, commit, date)
+	if len(os.Args) > 1 && os.Args[1] == "rankings" {
+		return cli.RunRankings(os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "repository" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err := cli.RunRepository(ctx, os.Args[2:], os.Stdout)

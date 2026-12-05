@@ -57,3 +57,45 @@ func TestStatisticsStorageDefaults(t *testing.T) {
 		t.Fatal("lost statistics settings during merge")
 	}
 }
+
+func TestRankingConfigPrecedenceAndTrustPolicy(t *testing.T) {
+	clearConfigEnv(t)
+	path := writeConfigFile(t, "statistics:\n  rankings:\n    packages: true\n    clients: true\n    client_source: trusted_proxy\nsecurity:\n  trusted_proxies: [192.0.2.1/24, '2001:db8::/32', '::ffff:192.0.2.0/120', 192.0.2.0/24]\n")
+	old := os.Args
+	t.Cleanup(func() { os.Args = old })
+	os.Args = []string{"apt-proxy", "--config", path}
+	load := func() *Config {
+		cfg, err := ParseFlagsWithConfigFile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	cfg := load()
+	if !cfg.Statistics.Rankings.Clients || !cfg.Statistics.Rankings.Packages {
+		t.Fatal(cfg.Statistics)
+	}
+	p, policy, err := cfg.RankingSources()
+	if err != nil || len(p) != 2 || policy.Canonical != "trusted_proxy,192.0.2.0/24,2001:db8::/32" {
+		t.Fatalf("policy=%q, err=%v", policy, err)
+	}
+	t.Setenv(EnvRankingPackages, "false")
+	t.Setenv(EnvRankingClients, "false")
+	t.Setenv(EnvRankingClientSource, "peer")
+	os.Args = append(os.Args, "--ranking-clients=true")
+	cfg = load()
+	p, policy, err = cfg.RankingSources()
+	if cfg.Statistics.Rankings.Packages || !cfg.Statistics.Rankings.Clients || policy.Canonical != "peer" || len(p) != 0 || err != nil {
+		t.Fatal(cfg.Statistics, policy, err)
+	}
+	for _, tc := range []struct {
+		source string
+		cidrs  []string
+	}{{"invalid", nil}, {"trusted_proxy", nil}, {"trusted_proxy", []string{"not-a-cidr"}}} {
+		cfg.Statistics.Rankings.ClientSource = tc.source
+		cfg.Security.TrustedProxies = tc.cidrs
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("accepted invalid policy", tc)
+		}
+	}
+}
