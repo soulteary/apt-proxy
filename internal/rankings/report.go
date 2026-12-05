@@ -27,19 +27,22 @@ type Coverage struct {
 }
 
 type Report struct {
-	Kind         Kind      `json:"kind"`
-	Metric       Metric    `json:"metric"`
-	Window       string    `json:"window"`
-	From         time.Time `json:"from"`
-	To           time.Time `json:"to"`
-	Status       string    `json:"status"`
-	Coverage     Coverage  `json:"coverage"`
-	ErrorBound   uint64    `json:"error_bound"`
-	RequestError uint64    `json:"request_error"`
-	ByteError    uint64    `json:"byte_error"`
-	Approximate  bool      `json:"approximate"`
-	Unattributed uint64    `json:"unattributed"`
-	Rows         []Row     `json:"rows"`
+	Kind     Kind      `json:"kind"`
+	Metric   Metric    `json:"metric"`
+	Window   string    `json:"window"`
+	From     time.Time `json:"from"`
+	To       time.Time `json:"to"`
+	Status   string    `json:"status"`
+	Coverage Coverage  `json:"coverage"`
+	// ErrorBound bounds the loss per key, including keys with no residual.
+	ErrorBound uint64 `json:"error_bound"`
+	// OmittedUpperBound also accounts for candidates below the requested limit.
+	OmittedUpperBound uint64 `json:"omitted_upper_bound"`
+	RequestError      uint64 `json:"request_error"`
+	ByteError         uint64 `json:"byte_error"`
+	Approximate       bool   `json:"approximate"`
+	Unattributed      uint64 `json:"unattributed"`
+	Rows              []Row  `json:"rows"`
 }
 
 type query struct {
@@ -68,6 +71,14 @@ func windowName(w time.Duration) string {
 }
 
 func limitRows(r Report, limit int) Report {
+	r.OmittedUpperBound = r.ErrorBound
+	if limit < len(r.Rows) {
+		next := r.Rows[limit]
+		r.OmittedUpperBound = next.Requests.Upper
+		if r.Metric == Bytes {
+			r.OmittedUpperBound = next.Bytes.Upper
+		}
+	}
 	// The cache owns its slice. Callers may marshal or modify their copy.
 	r.Rows = append(make([]Row, 0, min(limit, len(r.Rows))), r.Rows[:min(limit, len(r.Rows))]...)
 	return r
@@ -163,8 +174,11 @@ func better(a, b entry) int {
 	return cmp.Compare(a.Key, b.Key)
 }
 
+// Retain a runner-up for the omitted bound even at the maximum API limit.
+const retainedRows = MaxLimit + 1
+
 func keep(top []entry, e entry) []entry {
-	if len(top) == MaxLimit {
+	if len(top) == retainedRows {
 		if better(e, top[len(top)-1]) >= 0 {
 			return top
 		}
@@ -220,7 +234,7 @@ func (r *Report) aggregate(hours []hourSnapshot) {
 	// Merge the residuals without compressing a second time. Unseen keys
 	// remain bounded by the sum of the hourly decrements, for any window.
 	heap.Init(&h)
-	top := make([]entry, 0, MaxLimit)
+	top := make([]entry, 0, retainedRows)
 	for len(h) > 0 {
 		top = keep(top, h.next())
 	}

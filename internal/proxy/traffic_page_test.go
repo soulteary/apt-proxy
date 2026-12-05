@@ -51,7 +51,13 @@ func TestRankingsCounterPrecision(t *testing.T) {
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const noop = { addEventListener() {} };
-const env = vm.createContext({document:{getElementById:()=>noop}, window:noop});
+const elements = new Map();
+function byID(id) {
+    if (!elements.has(id)) elements.set(id, { ...noop });
+    return elements.get(id);
+}
+const env = vm.createContext({document:{getElementById:byID}, window:noop});
+
 vm.runInContext(require("node:fs").readFileSync(0, "utf8"), env);
 const range = '{"lower":9007199254740992,"upper":9007199254740993}';
 const hasSource = vm.runInContext('JSON.parse("1", (k, v, c) => !!c && c.source === "1")', env);
@@ -62,6 +68,15 @@ if (hasSource) {
     const num = new Intl.NumberFormat();
     assert.equal(env.formatBounds(bounds), num.format(bounds.lower) + "–" + num.format(bounds.upper));
 }
+const report = {kind:"clients", metric:"requests", rows:[], approximate:true, error_bound:2,
+    omitted_upper_bound:2, unattributed:0, from:"2026-01-01T00:00:00Z", to:"2026-01-02T00:00:00Z",
+    coverage:{covered_seconds:3600}, persistence:"disk"};
+env.render(report);
+assert.match(byID("status").textContent, /Activity was observed/);
+assert.match(byID("precision").textContent, /outside this list has at most 2 requests/);
+env.render({ ...report, approximate:false, error_bound:0, omitted_upper_bound:0 });
+assert.match(byID("status").textContent, /No ranked entries/);
+assert.doesNotMatch(byID("precision").textContent, /outside this list/);
 vm.runInContext("const original = JSON.parse; JSON.parse = (text, revive) => original(text, (k,v) => revive(k,v));", env);
 assert.throws(() => env.parseReport(range), vm.runInContext("CounterPrecisionError", env));
 assert.equal(env.formatBounds(env.parseReport('{"lower":10,"upper":10}')), "10");

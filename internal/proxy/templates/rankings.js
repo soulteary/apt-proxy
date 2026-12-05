@@ -43,10 +43,14 @@ function render(report) {
     element("coverage").textContent = report.from + " to " + report.to + " (UTC) · " +
         number.format(report.coverage.covered_seconds) + " s observed · " + number.format(missing) +
         " s missing · Storage: " + report.persistence + " · Unattributed requests: " + number.format(report.unattributed);
-    element("precision").textContent = report.approximate
-        ? "Approximate order by lower bound. Untracked candidates can have up to " +
-          number.format(report.error_bound) + (report.metric === "bytes" ? " bytes." : " requests.")
+    const unit = report.metric === "bytes" ? " bytes" : " requests";
+    const precision = report.approximate
+        ? "Ordered by lower bound. The per-entry error is at most " + number.format(report.error_bound) + unit + "."
         : "Exact order for the observed period.";
+    const outside = report.omitted_upper_bound;
+    element("precision").textContent = outside > 0
+        ? precision + " Each entry outside this list has at most " + number.format(outside) + unit + "."
+        : precision;
     for (const row of report.rows) {
         const tr = element("rows").insertRow();
         const heading = document.createElement("th");
@@ -56,7 +60,11 @@ function render(report) {
         tr.insertCell().textContent = formatBounds(row.requests);
         tr.insertCell().textContent = formatBounds(row.bytes);
     }
-    if (!report.rows.length) element("status").textContent = "No ranked entries in the completed hours of this window.";
+    if (!report.rows.length) {
+        element("status").textContent = report.approximate
+            ? "Activity was observed, but no candidate retained a positive lower bound."
+            : "No ranked entries for this measure in the completed hours.";
+    }
     element("report").hidden = false;
 }
 
