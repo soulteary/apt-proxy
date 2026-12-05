@@ -176,6 +176,7 @@ type CacheConfig struct {
 	// Nil inherits the base YAML setting. Both read optimizations default to off.
 	VerifiedSnapshots  *bool `yaml:"-"`
 	VaryMetadataLookup *bool `yaml:"-"`
+	DirectStage        *bool `yaml:"-"`
 	// MaxSize is the maximum cache size in bytes (default: 10GB).
 	// Internal representation; not read from YAML.
 	MaxSize int64 `yaml:"-"`

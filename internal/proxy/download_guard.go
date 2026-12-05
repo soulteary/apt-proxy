@@ -25,9 +25,11 @@ import (
 	"sync"
 	"time"
 
+	httpcache "github.com/soulteary/httpcache-kit/v4"
 	logger "github.com/soulteary/logger-kit/v3"
 
 	"github.com/soulteary/apt-proxy/internal/resource"
+	"github.com/soulteary/apt-proxy/internal/sharedcache"
 )
 
 // abortSafeHandler runs the reverse proxy inside the cache's worker goroutine,
@@ -90,12 +92,13 @@ func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // signal observable before any partial object can be cached.
 type completeUnknownBodyTransport struct {
 	http.RoundTripper
-	tempDir   string
-	maxBytes  int64
-	timeout   time.Duration
-	budget    *spoolBudget
-	resources *resource.Manager
-	initOnce  sync.Once
+	tempDir     string
+	maxBytes    int64
+	timeout     time.Duration
+	budget      *spoolBudget
+	resources   *resource.Manager
+	directStage bool
+	initOnce    sync.Once
 }
 
 func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -125,7 +128,8 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 	if admission != nil {
 		context.AfterFunc(ctx, admission.Close)
 	}
-	res, err := t.RoundTripper.RoundTrip(r.WithContext(ctx))
+	downloadReq := r.WithContext(ctx)
+	res, err := t.RoundTripper.RoundTrip(downloadReq)
 	if err != nil {
 		cancel()
 		admission.Close()
@@ -166,44 +170,19 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 		return res, nil
 	}
 	defer cancel()
-	file, err := os.CreateTemp(t.tempDir, "apt-proxy-download-*.tmp")
+	stage, err := sharedcache.NewVerificationStage(downloadReq, res, t.tempDir, resource.StageUnknownSpool, t.directStage)
+	var size int64
+	switch {
+	case err == nil:
+		size, err = t.spoolDirect(ctx, res, stage)
+	case errors.Is(err, httpcache.ErrDirectStageUnavailable):
+		size, err = t.spoolAnonymous(ctx, res)
+	default:
+		_ = res.Body.Close()
+	}
 	if err != nil {
-		_ = res.Body.Close()
-		return nil, fmt.Errorf("prepare unknown-length download: %w", err)
+		return nil, err
 	}
-	path := file.Name()
-	// Linux and macOS keep an unlinked file readable through its open descriptor.
-	// Remove the name before writing any body bytes, so process exit (including
-	// SIGKILL) reclaims the spool without depending on application cleanup. Do not
-	// sweep a shared directory: another proxy may have an active download there.
-	if err := os.Remove(path); err != nil {
-		_ = file.Close()
-		_ = res.Body.Close()
-		return nil, fmt.Errorf("unlink unknown-length download: %w", err)
-	}
-	writer := &budgetWriter{writer: file, budget: t.budget, max: t.maxBytes}
-	if t.resources != nil {
-		writer.lease, err = t.resources.NewLease(ctx, resource.StageUnknownSpool)
-		if err != nil {
-			_ = file.Close()
-			_ = res.Body.Close()
-			return nil, err
-		}
-	}
-	size, copyErr := io.Copy(writer, res.Body)
-	closeErr := res.Body.Close()
-	if copyErr == nil {
-		copyErr = closeErr
-	}
-	if copyErr == nil {
-		_, copyErr = file.Seek(0, io.SeekStart)
-	}
-	if copyErr != nil {
-		spool := &downloadFile{File: file, path: path, unlinked: true, release: writer.release}
-		cleanupErr := spool.Close()
-		return nil, fmt.Errorf("incomplete unknown-length download: %w", errors.Join(copyErr, cleanupErr))
-	}
-	res.Body = &downloadFile{File: file, path: path, unlinked: true, release: writer.release}
 	res.ContentLength = size
 	res.TransferEncoding = nil
 	if res.Header == nil {
@@ -220,6 +199,75 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 	res.Header.Del("Trailer")
 	res.Header.Set("Content-Length", fmt.Sprint(size))
 	return res, nil
+}
+
+func (t *completeUnknownBodyTransport) spoolDirect(ctx context.Context, res *http.Response, stage *httpcache.DirectStage) (int64, error) {
+	defer func() { _ = stage.Close() }()
+	// The stage charges the global file budget. This writer also enforces
+	// the existing per-download and aggregate unknown-length spool limits.
+	writer := &budgetWriter{writer: stage, budget: t.budget, max: t.maxBytes}
+	size, err := io.Copy(writer, res.Body)
+	var body *httpcache.SealedBody
+	if err == nil {
+		// Closing the upstream body cancels its download context.
+		body, err = stage.Seal()
+	}
+	closeErr := res.Body.Close()
+	if err != nil || closeErr != nil {
+		writer.release()
+		if body != nil {
+			closeErr = errors.Join(closeErr, body.Close())
+		}
+		return 0, fmt.Errorf("incomplete unknown-length download: %w", errors.Join(err, closeErr))
+	}
+	if err := sharedcache.UseVerifiedBody(ctx, res, body); err != nil {
+		writer.release()
+		return 0, err
+	}
+	res.Body = &verifiedDownload{ReadCloser: res.Body, release: writer.release}
+	return size, nil
+}
+
+func (t *completeUnknownBodyTransport) spoolAnonymous(ctx context.Context, res *http.Response) (int64, error) {
+	file, err := os.CreateTemp(t.tempDir, "apt-proxy-download-*.tmp")
+	if err != nil {
+		_ = res.Body.Close()
+		return 0, fmt.Errorf("prepare unknown-length download: %w", err)
+	}
+	path := file.Name()
+	// Linux and macOS keep an unlinked file readable through its open descriptor.
+	// Remove the name before writing any body bytes, so process exit (including
+	// SIGKILL) reclaims the spool without depending on application cleanup. Do not
+	// sweep a shared directory: another proxy may have an active download there.
+	if err := os.Remove(path); err != nil {
+		_ = file.Close()
+		_ = res.Body.Close()
+		return 0, fmt.Errorf("unlink unknown-length download: %w", err)
+	}
+	writer := &budgetWriter{writer: file, budget: t.budget, max: t.maxBytes}
+	if t.resources != nil {
+		writer.lease, err = t.resources.NewLease(ctx, resource.StageUnknownSpool)
+		if err != nil {
+			_ = file.Close()
+			_ = res.Body.Close()
+			return 0, err
+		}
+	}
+	size, copyErr := io.Copy(writer, res.Body)
+	closeErr := res.Body.Close()
+	if copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr == nil {
+		_, copyErr = file.Seek(0, io.SeekStart)
+	}
+	if copyErr != nil {
+		spool := &downloadFile{File: file, path: path, unlinked: true, release: writer.release}
+		cleanupErr := spool.Close()
+		return 0, fmt.Errorf("incomplete unknown-length download: %w", errors.Join(copyErr, cleanupErr))
+	}
+	res.Body = &downloadFile{File: file, path: path, unlinked: true, release: writer.release}
+	return size, nil
 }
 
 type downloadFile struct {

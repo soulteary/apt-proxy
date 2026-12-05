@@ -403,4 +403,7 @@ func mergeCacheReadSettings(dst *CacheConfig, src CacheConfig) {
 	if src.VaryMetadataLookup != nil {
 		dst.VaryMetadataLookup = src.VaryMetadataLookup
 	}
+	if src.DirectStage != nil {
+		dst.DirectStage = src.DirectStage
+	}
 }

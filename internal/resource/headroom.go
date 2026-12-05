@@ -23,9 +23,10 @@ type diskAdmission struct {
 }
 
 type diskWindow struct {
-	credit   int64
-	sequence uint64
-	until    time.Time
+	directory string
+	credit    int64
+	sequence  uint64
+	until     time.Time
 }
 
 func (d *diskAdmission) invalidate() {
@@ -34,18 +35,25 @@ func (d *diskAdmission) invalidate() {
 }
 
 func (l *Lease) needsDisk() bool {
-	return l.kind != StageS3Inline && l.manager.cfg.MinFreeBytes > 0
+	return l.kind != StageS3Inline && l.kind != httpcache.StageHandlerBuffer && l.manager.cfg.MinFreeBytes > 0
 }
 
-func (l *Lease) cacheStage() bool {
-	return l.manager.cfg.CacheStagingDir != "" && (l.kind == httpcache.StageCacheBody || l.kind == httpcache.StageCacheHeader)
+// An empty directory selects the configured set of download spool paths.
+func (l *Lease) diskDirectory() string {
+	if l.directory != "" {
+		return l.directory
+	}
+	if l.kind == httpcache.StageCacheBody || l.kind == httpcache.StageCacheHeader {
+		return l.manager.cfg.CacheStagingDir
+	}
+	return ""
 }
 
 // The two staging paths may be separate mounts. Check the requested path,
 // but charge each grant against both observations. Alternating writes can
 // reuse their respective measurements without adding their allowances.
 func (l *Lease) window() *diskWindow {
-	if l.cacheStage() {
+	if l.diskDirectory() != "" {
 		return &l.manager.disk.cache
 	}
 	return &l.manager.disk.spool
@@ -63,7 +71,7 @@ func (d *diskAdmission) spend(n int64) {
 func (l *Lease) useCredit(n int64, minSequence uint64) bool {
 	d := &l.manager.disk
 	w := l.window()
-	if l.manager.waitingForBody != 0 || w.credit < n || w.sequence < minSequence || !time.Now().Before(w.until) {
+	if l.manager.waitingForBody != 0 || w.directory != l.diskDirectory() || w.credit < n || w.sequence < minSequence || !time.Now().Before(w.until) {
 		return false
 	}
 	d.spend(n)
@@ -92,7 +100,11 @@ func (l *Lease) claimProbe(firstHandlerWrite bool) (bool, error) {
 }
 
 // diskHeld returns outstanding reservations for disk-backed stages with m.mu held.
-func (m *Manager) diskHeld() int64 { return m.used - m.kinds[StageS3Inline] }
+func (m *Manager) diskHeld() int64 { return m.headroomHeld() - m.kinds[StageS3Inline] }
+
+// Keep the existing conservative charge for inline S3 data that may spill.
+// A native capture buffer is separately charged when its file write is queued.
+func (m *Manager) headroomHeld() int64 { return m.used - m.kinds[httpcache.StageHandlerBuffer] }
 
 func (l *Lease) reserveOnDisk(n int64, minSequence uint64, firstHandlerWrite bool) error {
 	for {
@@ -135,7 +147,7 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 			d.cache.credit = min(d.cache.credit, d.remaining)
 			d.spool.credit = min(d.spool.credit, d.remaining)
 		}
-		generation, held, diskHeld := d.generation, m.used, m.diskHeld()
+		generation, held, diskHeld := d.generation, m.headroomHeld(), m.diskHeld()
 		start := time.Now()
 		m.mu.Unlock()
 		free, err := l.available()
@@ -152,7 +164,8 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 			return false, err
 		}
 		room := free - m.cfg.MinFreeBytes
-		if free < m.cfg.MinFreeBytes || m.used > room || n > room-m.used {
+		current := m.headroomHeld()
+		if free < m.cfg.MinFreeBytes || current > room || n > room-current {
 			d.invalidate()
 			return false, fmt.Errorf("%w: staging disk headroom", ErrAdmission)
 		}
@@ -160,7 +173,7 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 		// Within one generation diskHeld can only grow. Keep all original holds,
 		// plus disk grants made during the query even when inline memory was freed.
 		during := max(0, m.diskHeld()-diskHeld)
-		room = min(room-m.used, max(0, room-held)-during)
+		room = min(room-current, max(0, room-held)-during)
 		stale := generation != d.generation
 		if !stale && n > room {
 			d.invalidate()
@@ -187,6 +200,7 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 		if ownsProbe && m.waitingForBody == 0 && n <= batch && !nearWatermark {
 			w := l.window()
 			w.credit = max(0, batch-during)
+			w.directory = l.diskDirectory()
 			w.sequence = d.sequence
 			w.until = start.Add(diskProbeLifetime)
 		} else if ownsProbe {
@@ -200,8 +214,8 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 
 func (l *Lease) available() (int64, error) {
 	m := l.manager
-	if l.cacheStage() {
-		return m.available(m.cfg.CacheStagingDir)
+	if dir := l.diskDirectory(); dir != "" {
+		return m.available(dir)
 	}
 	free := int64(math.MaxInt64)
 	for _, dir := range m.cfg.DiskDirs {

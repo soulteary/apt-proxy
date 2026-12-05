@@ -252,6 +252,7 @@ func (s *Server) initialize() error {
 	if identity != nil {
 		cacheConfig.Integrity = httpcache.IntegritySHA256
 	}
+	cacheConfig.DirectStage = s.directStageEnabled(cacheConfig)
 	cache, err := s.initCache(cacheConfig)
 	if err != nil {
 		return wrapErr(apperrors.ErrCacheInit, "failed to initialize cache", err)
@@ -339,10 +340,14 @@ func (s *Server) initialize() error {
 		recorder = s.traffic
 	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
-		Traffic:   recorder,
-		Rankings:  rankingObserver,
-		Resources: s.resources,
+		DirectStage: cacheConfig.DirectStage,
+		Traffic:     recorder,
+		Rankings:    rankingObserver,
+		Resources:   s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
+			if cacheConfig.DirectStage {
+				return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources)
+			}
 			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
 		},
 		MirrorHealth:                s.config.MirrorHealth,
@@ -370,7 +375,8 @@ func (s *Server) initialize() error {
 
 	// Wrap proxy with cache (request logging is done by the access-log middleware)
 	cacheOptions := &httpcache.HandlerOptions{
-		Logger: s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
+		DirectStage: cacheConfig.DirectStage,
+		Logger:      s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
 		VaryMetadataLookup: s.diskCacheOption(s.config.Cache.VaryMetadataLookup),
 	}
 	cacheOptions.RequestKey = identity.RequestKey

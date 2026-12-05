@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -207,6 +208,37 @@ func TestProductionVaryLookupAcrossRestart(t *testing.T) {
 				t.Fatalf("English request reached origin %d times", got)
 			}
 			issue(srv, "fr", fr, "MISS")
+		})
+	}
+}
+
+func TestDirectStageConfiguration(t *testing.T) {
+	native := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	for _, tc := range []struct {
+		name, backend                   string
+		option                          *bool
+		coordination, noIntegrity, want bool
+	}{
+		{name: "omitted"},
+		{name: "off", option: new(false)},
+		{name: "default backend", option: new(true), want: native},
+		{name: "disk", backend: config.StorageBackendDisk, option: new(true), want: native},
+		{name: "s3", backend: config.StorageBackendS3, option: new(true)},
+		{name: "coordinated", option: new(true), coordination: true},
+		{name: "unverified", option: new(true), noIntegrity: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{config: &config.Config{
+				Cache:   config.CacheConfig{DirectStage: tc.option},
+				Storage: config.StorageConfig{Backend: tc.backend},
+			}}
+			cache := &httpcache.CacheConfig{Integrity: httpcache.IntegritySHA256, DisableStagingSweep: tc.coordination}
+			if tc.noIntegrity {
+				cache.Integrity = httpcache.IntegrityDisabled
+			}
+			if got := s.directStageEnabled(cache); got != tc.want {
+				t.Fatalf("direct staging enabled = %t, want %t", got, tc.want)
+			}
 		})
 	}
 }

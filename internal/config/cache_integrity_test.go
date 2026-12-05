@@ -34,14 +34,14 @@ func TestCacheIntegrityYAMLAndExplicitOptOut(t *testing.T) {
 	}
 }
 
-func TestDiskLookupOptionsMerge(t *testing.T) {
+func TestDiskCacheOptionsMerge(t *testing.T) {
 	for _, tc := range []struct {
-		name, yaml             string
-		wantVerified, wantVary bool
+		name, yaml                         string
+		wantVerified, wantVary, wantDirect bool
 	}{
-		{"absent", "cache: {}\n", true, true},
-		{"disabled", "cache: {verified_snapshots: false, vary_metadata_lookup: false}\n", false, false},
-		{"independent", "cache: {verified_snapshots: false, vary_metadata_lookup: true}\n", false, true},
+		{"absent", "cache: {}\n", true, true, true},
+		{"disabled", "cache: {verified_snapshots: false, vary_metadata_lookup: false, direct_stage: false}\n", false, false, false},
+		{"independent", "cache: {verified_snapshots: false, vary_metadata_lookup: true, direct_stage: true}\n", false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "proxy.yaml")
@@ -54,9 +54,9 @@ func TestDiskLookupOptionsMerge(t *testing.T) {
 			}
 			on := true
 			for _, mask := range []*cliExplicit{nil, {}} {
-				merged := MergeConfigsWithExplicit(&Config{Cache: CacheConfig{VerifiedSnapshots: &on, VaryMetadataLookup: &on}}, file, mask)
-				if merged.Cache.VerifiedSnapshots == nil || *merged.Cache.VerifiedSnapshots != tc.wantVerified || merged.Cache.VaryMetadataLookup == nil || *merged.Cache.VaryMetadataLookup != tc.wantVary {
-					t.Fatalf("cache lookup options lost in merge: %+v", merged.Cache)
+				merged := MergeConfigsWithExplicit(&Config{Cache: CacheConfig{VerifiedSnapshots: &on, VaryMetadataLookup: &on, DirectStage: &on}}, file, mask)
+				if merged.Cache.VerifiedSnapshots == nil || *merged.Cache.VerifiedSnapshots != tc.wantVerified || merged.Cache.VaryMetadataLookup == nil || *merged.Cache.VaryMetadataLookup != tc.wantVary || merged.Cache.DirectStage == nil || *merged.Cache.DirectStage != tc.wantDirect {
+					t.Fatalf("disk cache options lost in merge: %+v", merged.Cache)
 				}
 			}
 		})

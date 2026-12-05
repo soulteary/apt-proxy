@@ -85,6 +85,17 @@ func (w *budgetWriter) release() {
 	})
 }
 
+type verifiedDownload struct {
+	io.ReadCloser
+	release func()
+}
+
+func (v *verifiedDownload) Close() error {
+	err := v.ReadCloser.Close()
+	v.release()
+	return err
+}
+
 type timeoutBody struct {
 	io.ReadCloser
 	ctx    context.Context

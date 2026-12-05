@@ -86,3 +86,20 @@ selected body before sending a response. A same-length change confined to the
 unused base body can leave a sound variant eligible for reuse. Missing or
 truncated base bodies still cause a miss. This option requires SHA-256 mode.
 S3 uses its existing read path with either setting.
+
+
+## Optional direct publication of cold downloads
+
+`cache.direct_stage` defaults to `false`. On Linux and macOS, a single native
+disk cache with SHA256 integrity can publish an eligible full GET 200 from its
+temporary file. Fixed-length downloads still stream to the client. An ordinary
+unknown-length response must reach EOF and close successfully before delivery.
+A shared by-hash response must also match its URL's SHA256 digest. Both use
+a separate reader on the verified file for delivery. The cache checks the
+bytes delivered for the final response before committing the file.
+
+The cache writes the entry header separately and uses its existing on-disk
+format. S3, coordinated disk caches, multi-key Vary responses and separate
+staging volumes retain the existing copy path. The public by-hash mapping
+works with this option on a single instance. See [temporary storage
+limits](resource-limits.md) for quota behavior.

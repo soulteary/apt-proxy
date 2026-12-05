@@ -77,6 +77,16 @@ bounded spool first. A falsely declared stream is capped as it is read.
 A later cache-copy refusal preserves the complete response already delivered
 from upstream and skips publication. Cache hits need no upstream slot.
 
+With `cache.direct_stage: true`, a file reused for download verification,
+response delivery and publication carries one disk reservation. The check
+uses the file's staging directory. Ordinary unknown-length downloads also
+retain their legacy spool sub-limit until the delivery reader closes. Cache
+headers and any overlapping fallback copies have separate reservations.
+Fixed-length capture may use up to 128 KiB of charged scratch memory per
+response and releases it before writing the tail. The proxy can reuse up to
+32 network read buffers of 128 KiB each per server. Network buffers are
+outside the temporary-file budget. Disk probe batching remains independent.
+
 S3 cache writes use streaming single PUT rather than SDK multipart buffering,
 so uncharged large part buffers do not accumulate outside this budget.
 `resources.max_object_mb` must be at most 5120 on S3, and the writer independently

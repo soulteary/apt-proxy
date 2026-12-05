@@ -20,3 +20,12 @@ func (c *VerifiedCache) StoreContext(ctx context.Context, res *httpcache.Resourc
 }
 
 var _ httpcache.ContextStore = (*VerifiedCache)(nil)
+
+// NewDirectStage creates a private candidate. StoreContext still applies the
+// repository key namespace and the ordinary publication policy.
+func (c *VerifiedCache) NewDirectStage(ctx context.Context, dir string, kind httpcache.StageKind, budget httpcache.StagingBudget) (*httpcache.DirectStage, error) {
+	if backend, ok := c.ExtendedCache.(httpcache.DirectStageProvider); ok {
+		return backend.NewDirectStage(ctx, dir, kind, budget)
+	}
+	return nil, httpcache.ErrDirectStageUnavailable
+}

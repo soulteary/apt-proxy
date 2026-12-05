@@ -226,6 +226,7 @@ type PackageStruct struct {
 
 // Options configures NewPackageStruct.
 type Options struct {
+	DirectStage                 bool
 	Traffic                     traffic.Recorder
 	Rankings                    *traffic.RankingObserver
 	DisableOfficialHTTPSMarkers bool
@@ -356,8 +357,9 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		bench:        bench,
 		transport:    transport,
 		Handler: &abortSafeHandler{handler: &httputil.ReverseProxy{
-			Rewrite:   func(*httputil.ProxyRequest) {},
-			Transport: &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes, timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources}, log: log},
+			BufferPool: directTransferBuffers(opts.DirectStage),
+			Rewrite:    func(*httputil.ProxyRequest) {},
+			Transport:  &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes, timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources, directStage: opts.DirectStage}, log: log},
 			ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
 				if sharedcache.OfficialMarkerScope(req) != "" {
 					w.Header().Set("Cache-Control", "no-store")
@@ -380,6 +382,9 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 				protectPrivateRepositoryResponse(resp)
 				rule, _ := resp.Request.Context().Value(cacheRuleKey{}).(*distro.Rule)
 				applyRepositoryCachePolicy(resp.Header, resp.StatusCode, rule)
+				if opts.DirectStage {
+					httpcache.SelectResponseStage(resp.Request.Context(), resp)
+				}
 				return nil
 			},
 		}},
