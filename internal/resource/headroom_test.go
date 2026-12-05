@@ -431,3 +431,33 @@ func BenchmarkDiskProbeReservations(b *testing.B) {
 		})
 	}
 }
+
+func TestClientDeliveryPendingForcesDirectChecksAndReleasesOnCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		spool := newProbeLease(t, m, httpcache.StageHandlerBody)
+		calls := 0
+		m.available = func(string) (int64, error) { calls++; return 1 << 30, nil }
+		check := func(want int) {
+			t.Helper()
+			if err := spool.Reserve(100); err != nil || calls != want {
+				t.Fatalf("calls=%d want=%d err=%v", calls, want, err)
+			}
+		}
+		check(1)
+		check(1)
+		ctx, cancel := context.WithCancel(t.Context())
+		finish := m.BeginClientBody(ctx)
+		check(2)
+		check(3)
+		cancel()
+		synctest.Wait()
+		finish()
+		finish()
+		check(4)
+		check(4)
+		if m.waitingForBody != 0 {
+			t.Fatal(m.waitingForBody)
+		}
+	})
+}

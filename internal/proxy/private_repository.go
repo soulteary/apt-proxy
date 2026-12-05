@@ -99,8 +99,10 @@ func (ap *PackageStruct) serveMatchedRepository(w http.ResponseWriter, r *http.R
 		omitStagingTrailer: r.ProtoMajor == 1 && strings.HasPrefix(r.UserAgent(), "Debian APT-HTTP/"),
 	}
 	var downstream http.ResponseWriter = rw
-	if ap.flushColdBody && r.Method == http.MethodGet {
-		downstream = &coldBodyWriter{responseWriter: rw}
+	if ap.beginColdBody != nil && r.Method == http.MethodGet {
+		writer := &coldBodyWriter{responseWriter: rw, startBody: ap.beginColdBody, ctx: r.Context()}
+		defer writer.endStartup()
+		downstream = writer
 	}
 	ap.Handler.ServeHTTP(downstream, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
 }
@@ -108,6 +110,9 @@ func (ap *PackageStruct) serveMatchedRepository(w http.ResponseWriter, r *http.R
 // coldBodyWriter sends the first staged body bytes without waiting for the
 // next mirror read and cache staging write to fill the HTTP server's buffer.
 type coldBodyWriter struct {
+	ctx        context.Context
+	startBody  func(context.Context) func()
+	finishBody func()
 	*responseWriter
 	finalHeader bool
 	flushBody   bool
@@ -122,16 +127,32 @@ func (w *coldBodyWriter) WriteHeader(status int) {
 			slices.ContainsFunc(w.Header().Values("Trailer"), func(v string) bool {
 				return strings.EqualFold(v, httpcache.CacheStagingHeader)
 			})
+		if w.flushBody && w.startBody != nil {
+			w.finishBody = w.startBody(w.ctx)
+		}
 	}
 	w.responseWriter.WriteHeader(status)
 }
 
+func (w *coldBodyWriter) endStartup() {
+	if w.finishBody != nil {
+		w.finishBody()
+		w.finishBody = nil
+	}
+}
+
 func (w *coldBodyWriter) Write(p []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(p)
-	if n == 0 || err != nil || !w.flushBody {
+	if err != nil {
+		w.flushBody = false
+		w.endStartup()
+		return n, err
+	}
+	if n == 0 || !w.flushBody {
 		return n, err
 	}
 	w.flushBody = false
+	defer w.endStartup()
 	err = http.NewResponseController(w.ResponseWriter).Flush()
 	if errors.Is(err, http.ErrNotSupported) {
 		return n, nil

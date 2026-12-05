@@ -181,7 +181,7 @@ type routing struct {
 // the per-Server state previously held in package-level globals: the
 // AppState, distro Registry, URL rewriters, and the host-pattern cache.
 type PackageStruct struct {
-	flushColdBody bool
+	beginColdBody func(context.Context) func()
 
 	metalink     *metalink.Controller
 	mirrorHealth *mirrorhealth.Controller
@@ -342,7 +342,6 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	rewriters := newRewriters(mode, opts.State, opts.Registry, opts.Async, bench)
 
 	ps := &PackageStruct{
-		flushColdBody: opts.Resources.BatchesDiskProbes(),
 
 		traffic:      opts.Traffic,
 		rankings:     opts.Rankings,
@@ -384,6 +383,9 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 				return nil
 			},
 		}},
+	}
+	if opts.Resources.BatchesDiskProbes() {
+		ps.beginColdBody = opts.Resources.BeginClientBody
 	}
 	if !opts.DisableOfficialHTTPSMarkers {
 		ps.officialScope = officialCacheScope(opts.FollowRedirects, opts.UpstreamAccess)

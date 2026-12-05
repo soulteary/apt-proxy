@@ -55,11 +55,12 @@ can leave all published bytes on disk. Only a fresh measurement can grant
 space again. Near the configured headroom, or for a write larger than the batch,
 the process checks the individual write. A failed check refuses admission.
 
-While another repository download is waiting for its first mirror body bytes,
-ongoing writers check disk space on each reservation. This lets a burst of
-downloads start before existing streams use batched checks. Writers can
-continue while a mirror is slow. Once each pending transfer has received
-data, ended or been canceled, eligible writes can use the batch again.
+Writers check each reservation while a repository download awaits its first
+mirror bytes. Once a cold response has been admitted for caching, this also
+applies until its first body bytes are flushed to the client or the request
+ends. Other downloads can continue making progress during either interval.
+Unknown-length and by-hash verification can use batching during their own
+initial spool, before the response is ready for delivery.
 
 An active-download or shared temporary-resource admission refusal produces 503
 and `Retry-After: 1`. The additional legacy unknown-length spool size/budget

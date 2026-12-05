@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -40,7 +41,11 @@ func TestColdBodyFlushesOneStagedWrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := &flushCounter{ResponseRecorder: httptest.NewRecorder()}
-			w := &coldBodyWriter{responseWriter: &responseWriter{ResponseWriter: dst}}
+			started, finished := 0, 0
+			w := &coldBodyWriter{responseWriter: &responseWriter{ResponseWriter: dst}, ctx: t.Context(), startBody: func(context.Context) func() {
+				started++
+				return func() { finished++ }
+			}}
 			w.Header().Set(httpcache.CacheHeader, tc.cache)
 			if tc.trailer {
 				w.Header().Add("Trailer", httpcache.CacheStagingHeader)
@@ -57,6 +62,14 @@ func TestColdBodyFlushesOneStagedWrite(t *testing.T) {
 						t.Fatalf("Write(%q) = %d, %v", body, n, err)
 					}
 				}
+			}
+			w.endStartup() // also releases a staged response with no body writes
+			wantMarkers := 0
+			if tc.status == http.StatusOK && tc.cache == "MISS" && tc.trailer {
+				wantMarkers = 1
+			}
+			if started != wantMarkers || finished != wantMarkers {
+				t.Fatalf("startup markers started=%d finished=%d want=%d", started, finished, wantMarkers)
 			}
 			if dst.calls != tc.want {
 				t.Fatalf("flush calls %d, want %d", dst.calls, tc.want)
@@ -77,11 +90,53 @@ func TestColdBodyPreservesWriteAndFlushErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := &flushCounter{ResponseRecorder: httptest.NewRecorder(), writeErr: tc.writeErr, flushErr: tc.flushErr}
-			w := &coldBodyWriter{responseWriter: &responseWriter{ResponseWriter: dst}, flushBody: true}
+			finished := 0
+			w := &coldBodyWriter{responseWriter: &responseWriter{ResponseWriter: dst}, flushBody: true, finishBody: func() { finished++ }}
 			n, err := w.Write([]byte("x"))
+			if finished != 1 {
+				t.Fatalf("failed write/flush retained startup marker")
+			}
+			w.endStartup()
+			if finished != 1 {
+				t.Fatal("handler exit repeated marker release")
+			}
 			if n != tc.n || !errors.Is(err, tc.want) || dst.calls != tc.calls {
 				t.Fatalf("Write = %d, %v; flush calls %d", n, err, dst.calls)
 			}
 		})
+	}
+}
+
+type stalledFlushWriter struct {
+	*httptest.ResponseRecorder
+	entered, resume chan struct{}
+}
+
+func (w *stalledFlushWriter) FlushError() error {
+	close(w.entered)
+	<-w.resume
+	return nil
+}
+
+func TestColdBodyStartupEndsAfterFlush(t *testing.T) {
+	dst := &stalledFlushWriter{ResponseRecorder: httptest.NewRecorder(), entered: make(chan struct{}), resume: make(chan struct{})}
+	finished := make(chan struct{})
+	w := &coldBodyWriter{responseWriter: &responseWriter{ResponseWriter: dst}, flushBody: true, finishBody: func() { close(finished) }}
+	done := make(chan error, 1)
+	go func() { _, err := w.Write([]byte("d")); done <- err }()
+	<-dst.entered
+	select {
+	case <-finished:
+		t.Error("released startup marker before flush returned")
+	default:
+	}
+	close(dst.resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("completed flush retained startup marker")
 	}
 }

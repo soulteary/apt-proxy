@@ -231,6 +231,25 @@ func (m *Manager) acquireDownload(ctx context.Context, trackBody bool) (*Downloa
 	return l, nil
 }
 
+// BeginClientBody tracks a staged response between accepting its headers and
+// flushing the first body bytes. Other writers can continue with direct disk
+// checks during this interval. Cancellation releases the marker independently.
+func (m *Manager) BeginClientBody(ctx context.Context) func() {
+	m.mu.Lock()
+	m.waitingForBody++
+	m.mu.Unlock()
+	finish := sync.OnceFunc(func() {
+		m.mu.Lock()
+		m.waitingForBody--
+		m.mu.Unlock()
+	})
+	stop := context.AfterFunc(ctx, finish)
+	return func() {
+		stop()
+		finish()
+	}
+}
+
 // FirstBodyReceived ends the startup interval on data, a terminal response,
 // or cancellation. A transfer may report progress through multiple wrappers.
 func (l *DownloadLease) FirstBodyReceived() {
