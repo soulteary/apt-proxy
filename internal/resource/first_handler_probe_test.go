@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"sync/atomic"
@@ -9,6 +10,113 @@ import (
 
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
+
+func TestLowFirstSampleDiscardsCreditBeforeWaitingForRegularProbe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		m.cfg.CacheStagingDir = filepath.Join(m.cfg.DiskDirs[0], "staging")
+		prior := newProbeLease(t, m, StageUnknownSpool)
+		cache := newProbeLease(t, m, httpcache.StageCacheBody)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first, err := m.NewLease(ctx, httpcache.StageHandlerBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer first.Close()
+		cacheStarted, resumeCache := make(chan struct{}), make(chan struct{})
+		var cacheCalls, spoolCalls atomic.Int64
+		m.available = func(dir string) (int64, error) {
+			if dir == m.cfg.CacheStagingDir {
+				if cacheCalls.Add(1) == 1 {
+					close(cacheStarted)
+					<-resumeCache
+				}
+			} else {
+				switch spoolCalls.Add(1) {
+				case 2:
+					return m.cfg.MinFreeBytes + 350, nil
+				case 3:
+					return m.cfg.MinFreeBytes, nil
+				}
+			}
+			return m.cfg.MinFreeBytes + 4096, nil
+		}
+		if err := prior.Reserve(1); err != nil {
+			t.Fatal(err)
+		}
+		cacheResult, firstResult := make(chan error, 1), make(chan error, 1)
+		go func() { cacheResult <- cache.Reserve(800) }()
+		<-cacheStarted
+		// The regular probe leaves 224 bytes. The low reading covers the
+		// first write in isolation, but it must wait for another probe.
+		go func() { firstResult <- first.Reserve(300) }()
+		synctest.Wait()
+		cancel()
+		firstErr := <-firstResult
+		oldResult := make(chan error, 1)
+		go func() { oldResult <- prior.Reserve(1) }()
+		synctest.Wait()
+		close(resumeCache)
+		cacheErr, oldErr := <-cacheResult, <-oldResult
+		if !errors.Is(firstErr, context.Canceled) || cacheErr != nil || !errors.Is(oldErr, ErrAdmission) || spoolCalls.Load() != 3 {
+			t.Fatalf("first=%v cache=%v old=%v spool probes=%d", firstErr, cacheErr, oldErr, spoolCalls.Load())
+		}
+	})
+}
+
+func TestLowFirstSampleDiscardsCreditInstalledByAnotherGeneration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		m.cfg.CacheStagingDir = filepath.Join(m.cfg.DiskDirs[0], "staging")
+		prior := newProbeLease(t, m, StageUnknownSpool)
+		cache := newProbeLease(t, m, httpcache.StageCacheBody)
+		first := newProbeLease(t, m, httpcache.StageHandlerBody)
+		cacheStarted, resumeCache := make(chan struct{}), make(chan struct{})
+		firstStarted, resumeFirst := make(chan struct{}), make(chan struct{})
+		var cacheCalls, spoolCalls atomic.Int64
+		m.available = func(dir string) (int64, error) {
+			if dir == m.cfg.CacheStagingDir {
+				if cacheCalls.Add(1) == 1 {
+					close(cacheStarted)
+					<-resumeCache
+				}
+			} else {
+				switch spoolCalls.Add(1) {
+				case 2:
+					close(firstStarted)
+					<-resumeFirst
+					return m.cfg.MinFreeBytes + 400, nil
+				case 4:
+					return m.cfg.MinFreeBytes, nil
+				}
+			}
+			return m.cfg.MinFreeBytes + 4096, nil
+		}
+		if err := prior.Reserve(1); err != nil {
+			t.Fatal(err)
+		}
+		cacheResult, firstResult := make(chan error, 1), make(chan error, 1)
+		go func() { cacheResult <- cache.Reserve(50) }()
+		<-cacheStarted
+		go func() { firstResult <- first.Reserve(64) }()
+		<-firstStarted
+		prior.Release(1)
+		close(resumeCache)
+		if err := <-cacheResult; err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Reserve(1); err != nil {
+			t.Fatal(err)
+		}
+		// The detached query returns its low reading after fresh credit
+		// was installed. Joining a regular probe must recheck the disk.
+		close(resumeFirst)
+		if err := <-firstResult; !errors.Is(err, ErrAdmission) || spoolCalls.Load() != 4 {
+			t.Fatalf("first=%v spool probes=%d", err, spoolCalls.Load())
+		}
+	})
+}
 
 func TestIndependentFirstHandlerSample(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

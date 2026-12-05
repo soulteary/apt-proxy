@@ -156,20 +156,27 @@ func (l *Lease) reserveAgainstProbe(n int64, ownsProbe bool) (retry bool, err er
 			d.invalidate()
 			return false, fmt.Errorf("%w: staging disk headroom", ErrAdmission)
 		}
-		if generation != d.generation {
-			// A publication, refund or more recent failure invalidated this sample.
-			if !ownsProbe {
-				return true, nil
-			}
-			continue
-		}
 		// In batched mode every disk release or close invalidates a measurement.
 		// Within one generation diskHeld can only grow. Keep all original holds,
 		// plus disk grants made during the query even when inline memory was freed.
 		during := max(0, m.diskHeld()-diskHeld)
-		if held > room || during > room-held || n > room-held-during {
+		room = min(room-m.used, max(0, room-held)-during)
+		stale := generation != d.generation
+		if !stale && n > room {
 			d.invalidate()
 			return false, fmt.Errorf("%w: staging disk headroom", ErrAdmission)
+		}
+		nearWatermark := room < 2*batch
+		if nearWatermark {
+			// Waiting for another probe can be interrupted. Discard allowances
+			// when the low reading arrives, even if this sample cannot be used.
+			d.invalidate()
+		}
+		if stale {
+			if !ownsProbe {
+				return true, nil
+			}
+			continue
 		}
 		// Simultaneous first-write samples share the same bound as an
 		// allowance. An oversized reservation must be the only grant since
@@ -177,15 +184,11 @@ func (l *Lease) reserveAgainstProbe(n int64, ownsProbe bool) (retry bool, err er
 		if !ownsProbe && (during > max(0, batch-n) || d.sampling && n > d.remaining) {
 			return true, nil
 		}
-		room = min(room-m.used, room-held-during)
-		if ownsProbe && m.waitingForBody == 0 && n <= batch && room >= 2*batch {
+		if ownsProbe && m.waitingForBody == 0 && n <= batch && !nearWatermark {
 			w := l.window()
 			w.credit = max(0, batch-during)
 			w.sequence = d.sequence
 			w.until = start.Add(diskProbeLifetime)
-		} else if room < 2*batch {
-			// A newer low reading also invalidates concurrent independent samples.
-			d.invalidate()
 		} else if ownsProbe {
 			d.cache.credit, d.spool.credit = 0, 0
 		}
