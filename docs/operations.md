@@ -30,6 +30,7 @@ APT Proxy provides REST API endpoints for monitoring and management:
 |----------|--------|-------------|
 | `/api/cache/stats` | GET | Cache statistics (size, hit rate, item count) |
 | `/api/cache/traffic` | GET | Repository traffic and cache outcomes for a selected window |
+| `/api/cache/rankings` | GET | Authenticated package or client ranking for completed UTC hours |
 | `/api/cache/purge` | POST | Purge all cached items |
 | `/api/cache/cleanup` | POST | Remove stale cache entries |
 
@@ -148,6 +149,25 @@ for volatile collection or `off` to disable it. A failed periodic checkpoint lea
 the proxy serving requests and marks persistence as degraded. The proxy attempts a
 final checkpoint on shutdown or listener failure and reports an error if it fails.
 An abrupt exit can lose counts and in-flight transfers since the last successful checkpoint.
+
+### Popular packages and active clients
+
+Enable `statistics.rankings.packages` and/or `statistics.rankings.clients` and configure management API authentication. Both settings default to false. Open **Cache rankings** from the traffic page or send an authenticated GET to `/api/cache/rankings?kind=packages&sort=requests&window=24h&limit=10`. These are the default parameters. Other values are `kind=clients`, `sort=bytes`, `window=7d|30d` and `limit=1` through `20`. The API returns `Cache-Control: no-store`. When authentication is disabled the daemon skips collection and the endpoint returns 503.
+
+A package earns one hit for a local cached GET with status 200 or 206 that wrote at least one byte. A partial write contributes the bytes delivered. Versions, architectures and mirror aliases count under the repository ID and binary package name. The parser recognizes conventional DEB, binary RPM, APK and Arch filenames. Unrecognized binary filenames increment `unattributed`. Metadata, signatures, source RPMs and dynamic or passthrough origins are excluded. A client earns one request for each completed, attributed repository, passthrough or Metalink request, including a HEAD, 304 or cancellation. Origin retries do not create additional client requests.
+
+Each window ends at the last completed UTC hour. The report includes its exact bounds, observed seconds and separate request and byte intervals. Each hour retains up to 128 candidates per ranking and metric. Rows are ordered by the selected metric’s lower bound, with ties resolved by key. An untracked key can account for at most `error_bound` of that metric in the observed period. Zero means exact. Overlapping intervals can leave the true order uncertain. Time before collection started, downtime and lost hours reduce coverage. The repository traffic report has five-minute buckets; align cutoffs before comparing reports.
+
+Client IDs are derived from the normalized TCP peer with an instance-specific HMAC-SHA-256 key and truncated to 128 bits. Clients sharing a NAT address may share a row. Set `statistics.rankings.client_source: trusted_proxy` to use `security.trusted_proxies`: the immediate peer must be trusted and the first untrusted address from the right identifies the client. A missing, invalid, oversized (over 32 addresses or 4 KiB of field values) or entirely trusted chain from a trusted peer counts as unattributed. Identifiers can be linked within one key's lifetime. Rankings store no IP address, request URL or client-to-package association. Existing access logs and tracing have their own settings.
+
+Disk history uses the private `rankings` subdirectory of the instance’s statistics directory, with a 64 MiB file budget including checkpoint replacements. It retains 720 completed hours and the current hour. Checkpoints replace absolute values every minute and on graceful shutdown; after an abrupt stop, work since the last successful checkpoint can be lost. Memory mode uses a new client key on each start. Switching to memory clears the previous on-disk client identity in the configured directory. Changing the trusted-source policy, removing the client key or disabling the client ranking starts a new client history. Treat the key and any backups as private.
+
+To compare one known address with an ID, run the first command on the proxy host and enter the address on standard input, then send EOF. To erase the saved client history and key, stop the instance and run the second command. Set the directory to the existing ranking directory. Package rankings and repository totals are preserved by the erasure command.
+
+```sh
+apt-proxy rankings identify --dir /var/lib/apt-proxy/traffic/rankings
+apt-proxy rankings clear-clients --dir /var/lib/apt-proxy/traffic/rankings
+```
 
 ### Metrics
 

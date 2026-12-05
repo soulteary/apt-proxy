@@ -22,6 +22,9 @@ YAML also exposes policies without CLI flags; see the YAML section and the
 | `-cachedir` | Directory to store cached packages | `./.aptcache` |
 | `-statistics-mode` | Repository traffic history (`auto`, `memory`, `off`) | `auto` |
 | `-statistics-dir` | Instance-local history directory. See [repository traffic](operations.md#repository-traffic). | Automatic |
+| `-ranking-packages` | Rank cached package hits (requires management authentication) | `false` |
+| `-ranking-clients` | Rank pseudonymous clients (requires management authentication) | `false` |
+| `-ranking-client-source` | Client address source (`peer` or `trusted_proxy`) | `peer` |
 | `-ubuntu` | Ubuntu mirror URL or shortcut | (auto-select) |
 | `-ubuntu-ports` | Ubuntu Ports mirror URL or shortcut | (auto-select) |
 | `-debian` | Debian mirror URL or shortcut | (auto-select) |
@@ -103,6 +106,9 @@ Every CLI flag has an equivalent environment variable. Plus a few extras for log
 | `APT_PROXY_CACHEDIR` | `-cachedir` | Cache directory |
 | `APT_PROXY_STATISTICS_MODE` | `-statistics-mode` | YAML setting `statistics.mode` |
 | `APT_PROXY_STATISTICS_DIR` | `-statistics-dir` | YAML setting `statistics.dir` |
+| `APT_PROXY_RANKING_PACKAGES` | `-ranking-packages` | YAML setting `statistics.rankings.packages` |
+| `APT_PROXY_RANKING_CLIENTS` | `-ranking-clients` | YAML setting `statistics.rankings.clients` |
+| `APT_PROXY_RANKING_CLIENT_SOURCE` | `-ranking-client-source` | YAML setting `statistics.rankings.client_source` |
 | `APT_PROXY_CACHE_MAX_SIZE` | `-cache-max-size` | Maximum cache size in GB (`0` disables) |
 | `APT_PROXY_CACHE_TTL` | `-cache-ttl` | Cache TTL in hours (`0` disables) |
 | `APT_PROXY_CACHE_CLEANUP_INTERVAL` | `-cache-cleanup-interval` | Cache cleanup interval in minutes (`0` disables) |

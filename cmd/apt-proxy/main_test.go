@@ -58,6 +58,7 @@ func TestRunPropagatesCommandErrors(t *testing.T) {
 		args []string
 		want string
 	}{
+		{"rankings", []string{"rankings"}, "Usage: apt-proxy rankings"},
 		{"repository", []string{"repository"}, "repository command required"},
 		{"flags", []string{"--does-not-exist"}, "parsing flags"},
 	} {

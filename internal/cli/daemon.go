@@ -44,6 +44,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/metalink"
 	"github.com/soulteary/apt-proxy/internal/passthrough"
 	"github.com/soulteary/apt-proxy/internal/proxy"
+	"github.com/soulteary/apt-proxy/internal/rankings"
 	"github.com/soulteary/apt-proxy/internal/resource"
 	"github.com/soulteary/apt-proxy/internal/sharedcache"
 	"github.com/soulteary/apt-proxy/internal/state"
@@ -66,6 +67,7 @@ type Server struct {
 	cache               httpcache.ExtendedCache // HTTP cache implementation with management capabilities
 	cacheProxy          *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
 	traffic             *traffic.Store
+	rankings            *rankings.Store
 	s3fs                *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
 	state               *state.AppState          // Per-server runtime state (proxy mode, mirror URLs)
 	registry            *distro.Registry         // Per-server distribution registry
@@ -119,6 +121,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	s.initLogger()
 
 	if err := s.initialize(); err != nil {
+		_ = s.rankings.Close()
 		if s.traffic != nil {
 			_ = s.traffic.Close()
 		}
@@ -198,6 +201,11 @@ func (s *Server) initTracing() {
 func (s *Server) initialize() error {
 	if s.config.Security.EnableAPIAuth && strings.TrimSpace(s.config.Security.APIKey) == "" {
 		return wrapErr(apperrors.ErrConfigInvalid, "API authentication is enabled but no API key is configured", nil)
+	}
+
+	trusted, clientPolicy, err := s.config.RankingSources()
+	if err != nil {
+		return err
 	}
 
 	// Optional: log vfs file-close errors (e.g. from finalizer)
@@ -307,13 +315,32 @@ func (s *Server) initialize() error {
 	}
 	s.logPassthrough(allowlist)
 
+	// Both middlewares need to agree on what counts as the "real" client
+	// IP. Construct the extractor once and share it; otherwise auth logs
+	// could attribute a request to r.RemoteAddr (the proxy) while
+	// rate-limit logs attributed it to the XFF left-most IP, making it
+	// impossible to correlate forensic events.
+	clientIP := api.NewClientIPExtractor(s.config.Security.TrustedProxies)
+
+	apiKey := ""
+	if s.config.Security.EnableAPIAuth {
+		apiKey = s.config.Security.APIKey
+	}
+	s.authMiddleware = api.NewAuthMiddleware(api.AuthConfig{
+		APIKey:   apiKey,
+		Logger:   s.log,
+		ClientIP: clientIP,
+	})
+
 	s.traffic = traffic.New(s.config.Statistics.Mode, s.config.StatisticsDir())
+	rankingObserver := s.initRankings(trusted, clientPolicy)
 	var recorder traffic.Recorder
 	if s.config.Statistics.Mode != "off" {
 		recorder = s.traffic
 	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
 		Traffic:   recorder,
+		Rankings:  rankingObserver,
 		Resources: s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
 			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
@@ -362,23 +389,6 @@ func (s *Server) initialize() error {
 	// Initialize API handlers (mirrors refresh also reloads distributions config when path set)
 	s.cacheHandler = api.NewCacheHandler(s.cache, s.log)
 	s.mirrorsHandler = api.NewMirrorsHandler(s.log, s.refreshMirrors)
-
-	// Both middlewares need to agree on what counts as the "real" client
-	// IP. Construct the extractor once and share it; otherwise auth logs
-	// could attribute a request to r.RemoteAddr (the proxy) while
-	// rate-limit logs attributed it to the XFF left-most IP, making it
-	// impossible to correlate forensic events.
-	clientIP := api.NewClientIPExtractor(s.config.Security.TrustedProxies)
-
-	apiKey := ""
-	if s.config.Security.EnableAPIAuth {
-		apiKey = s.config.Security.APIKey
-	}
-	s.authMiddleware = api.NewAuthMiddleware(api.AuthConfig{
-		APIKey:   apiKey,
-		Logger:   s.log,
-		ClientIP: clientIP,
-	})
 
 	s.rateLimitMiddleware = api.NewRateLimitMiddleware(
 		s.config.Security.APIRateLimitPerMinute,
@@ -752,6 +762,10 @@ func (s *Server) shutdown() error {
 			s.log.Warn().Err(err).Msg("could not persist traffic history at shutdown")
 			errs = append(errs, wrapErr(apperrors.ErrInternal, "could not persist traffic history at shutdown", err))
 		}
+	}
+
+	if err := s.rankings.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("could not persist rankings at shutdown: %w", err))
 	}
 
 	// Close cache only after background writes have drained, then stop cleanup

@@ -35,6 +35,10 @@ statistics:
   # auto persists history for a standalone disk cache. memory keeps it in RAM.
   mode: auto # auto | memory | off
   # dir: /var/lib/apt-proxy/traffic  # One directory per proxy instance.
+  rankings:
+    packages: false
+    clients: false
+    client_source: peer # trusted_proxy requires security.trusted_proxies
 
 # Cache configuration
 cache:

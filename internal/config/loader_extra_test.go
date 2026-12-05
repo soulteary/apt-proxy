@@ -47,6 +47,7 @@ func clearConfigEnv(t *testing.T) {
 	t.Helper()
 	for _, v := range []string{
 		EnvHost, EnvPort, EnvCacheDir, EnvMode,
+		EnvStatisticsMode, EnvStatisticsDir, EnvRankingPackages, EnvRankingClients, EnvRankingClientSource,
 		EnvCacheMaxSize, EnvCacheTTL, EnvCacheCleanupInterval,
 		EnvDebug, EnvUbuntu, EnvUbuntuPorts, EnvDebian, EnvDebianSecurity,
 		EnvCentOS, EnvAlpine, EnvMirrorElection,

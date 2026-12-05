@@ -179,7 +179,7 @@ func (ap *PackageStruct) acceptTLSRewriteMarker(
 	if !allowed && ap.currentRouting().officialDebian {
 		status, message := ap.acceptOfficialMarker(r)
 		if status == http.StatusOK {
-			traffic.Attribute(r.Context(), traffic.Group{Kind: "repository", ID: distro.DistroDebian})
+			traffic.AttributeRepository(r, distro.DistroDebian)
 			return passthroughRule
 		}
 		if status != 0 {

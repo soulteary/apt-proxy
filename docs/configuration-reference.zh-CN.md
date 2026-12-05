@@ -21,6 +21,9 @@
 | `-cachedir` | 缓存目录 | `./.aptcache` |
 | `-statistics-mode` | 仓库流量历史，可选 `auto`、`memory`、`off` | `auto` |
 | `-statistics-dir` | 当前实例独占的流量历史目录 | 自动 |
+| `-ranking-packages` | 采集热门缓存包，须启用管理鉴权 | `false` |
+| `-ranking-clients` | 采集活跃客户端假名，须启用管理鉴权 | `false` |
+| `-ranking-client-source` | 客户端地址来源，可选 `peer`、`trusted_proxy` | `peer` |
 | `-ubuntu` | Ubuntu 镜像 URL 或快捷方式 | （自动选择） |
 | `-ubuntu-ports` | Ubuntu Ports 镜像 URL 或快捷方式 | （自动选择） |
 | `-debian` | Debian 镜像 URL 或快捷方式 | （自动选择） |
@@ -102,6 +105,9 @@
 | `APT_PROXY_CACHEDIR` | `-cachedir` | 缓存目录 |
 | `APT_PROXY_STATISTICS_MODE` | `-statistics-mode` | 对应 `statistics.mode`，可选 `auto`（默认）、`memory`、`off` |
 | `APT_PROXY_STATISTICS_DIR` | `-statistics-dir` | 对应 `statistics.dir`，指定实例独占的历史目录。见[仓库流量统计](operations.zh-CN.md#仓库流量统计)。 |
+| `APT_PROXY_RANKING_PACKAGES` | `-ranking-packages` | 对应 `statistics.rankings.packages` |
+| `APT_PROXY_RANKING_CLIENTS` | `-ranking-clients` | 对应 `statistics.rankings.clients` |
+| `APT_PROXY_RANKING_CLIENT_SOURCE` | `-ranking-client-source` | 对应 `statistics.rankings.client_source` |
 | `APT_PROXY_CACHE_MAX_SIZE` | `-cache-max-size` | 最大缓存大小（GB，`0` 禁用） |
 | `APT_PROXY_CACHE_TTL` | `-cache-ttl` | 缓存 TTL（小时，`0` 禁用） |
 | `APT_PROXY_CACHE_CLEANUP_INTERVAL` | `-cache-cleanup-interval` | 缓存清理间隔（分钟，`0` 禁用） |

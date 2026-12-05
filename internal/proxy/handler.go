@@ -214,6 +214,7 @@ type PackageStruct struct {
 	// used by the underlying ReverseProxy.
 	transport http.RoundTripper
 	traffic   traffic.Recorder
+	rankings  *traffic.RankingObserver
 
 	// refreshMu serializes RefreshMirrors so two concurrent reload paths
 	// (SIGHUP debounced reload + /api/mirrors/refresh) don't race when
@@ -224,6 +225,7 @@ type PackageStruct struct {
 // Options configures NewPackageStruct.
 type Options struct {
 	Traffic                     traffic.Recorder
+	Rankings                    *traffic.RankingObserver
 	DisableOfficialHTTPSMarkers bool
 	Metalink                    *metalink.Config
 	Resources                   *resource.Manager
@@ -335,6 +337,7 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 
 	ps := &PackageStruct{
 		traffic:      opts.Traffic,
+		rankings:     opts.Rankings,
 		metalink:     metalinks,
 		mirrorHealth: health,
 		Rules:        rulesForMode(opts.Registry, mode),
@@ -542,9 +545,9 @@ func (ap *PackageStruct) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if ap.traffic != nil {
+	if ap.traffic != nil || ap.rankings != nil {
 		var finish func()
-		ctx, rw, finish = traffic.ObserveRequest(ctx, rw, r.Method, ap.traffic)
+		ctx, rw, finish = traffic.ObserveRepositoryRequest(r, rw, ap.traffic, ap.rankings)
 		defer finish()
 	}
 	ctx, abort := trackUpstreamAbort(ctx)
@@ -758,7 +761,7 @@ func (ap *PackageStruct) processMatchingRule(r *http.Request, rt *routing, entry
 			Msg("request matches a distribution rule but has no mirror to be fetched from")
 		return nil
 	}
-	traffic.Attribute(r.Context(), traffic.Group{Kind: "repository", ID: entry.repositoryID})
+	traffic.AttributeRepository(r, entry.repositoryID)
 	return rule
 }
 

@@ -29,3 +29,20 @@ func ServeTrafficScript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	http.ServeContent(w, r, "traffic.js", time.Time{}, strings.NewReader(trafficJS))
 }
+
+//go:embed templates/rankings.html
+var rankingsHTML string
+
+//go:embed templates/rankings.js
+var rankingsJS string
+
+func ServeRankingsPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	http.ServeContent(w, r, "rankings.html", time.Time{}, strings.NewReader(rankingsHTML))
+}
+
+func ServeRankingsScript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	http.ServeContent(w, r, "rankings.js", time.Time{}, strings.NewReader(rankingsJS))
+}
