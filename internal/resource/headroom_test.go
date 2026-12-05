@@ -159,6 +159,59 @@ func TestProbeChecksDestinationAndOutstandingWrites(t *testing.T) {
 	}
 }
 
+func TestAbandonedRefreshDiscardsEarlierDiskCredit(t *testing.T) {
+	for _, abandoned := range []string{"canceled", "capacity exhausted"} {
+		t.Run(abandoned, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := probeManager(t, 1024)
+				m.cfg.TotalTempBytes = 100
+				prior := newProbeLease(t, m, httpcache.StageHandlerBody)
+				inline := newProbeLease(t, m, StageS3Inline)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				fresh, err := m.NewLease(ctx, httpcache.StageHandlerBody)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer fresh.Close()
+				started, resume := make(chan struct{}), make(chan struct{})
+				calls := 0
+				m.available = func(string) (int64, error) {
+					calls++
+					if calls == 1 {
+						return 1 << 30, nil
+					}
+					if calls == 2 {
+						close(started)
+						<-resume
+					}
+					return m.cfg.MinFreeBytes, nil
+				}
+				if err := prior.Reserve(1); err != nil {
+					t.Fatal(err)
+				}
+				result := make(chan error, 1)
+				go func() { result <- fresh.Reserve(10) }()
+				<-started
+				want := ErrAdmission
+				if abandoned == "canceled" {
+					cancel()
+					want = context.Canceled
+				} else if err := inline.Reserve(95); err != nil {
+					t.Fatal(err)
+				}
+				close(resume)
+				if err := <-result; !errors.Is(err, want) {
+					t.Fatal(err)
+				}
+				if err := prior.Reserve(1); !errors.Is(err, ErrAdmission) || calls != 3 {
+					t.Fatalf("earlier credit survived a low-space measurement: calls=%d error=%v", calls, err)
+				}
+			})
+		})
+	}
+}
+
 func TestPublishedFileCannotReturnDiskCredit(t *testing.T) {
 	const batch = 1 << 20
 	m := probeManager(t, batch)

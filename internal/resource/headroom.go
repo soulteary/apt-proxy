@@ -109,6 +109,9 @@ func (l *Lease) reserveOnDisk(n int64) error {
 			return fmt.Errorf("%w: inspect staging disk: %w", ErrAdmission, err)
 		}
 		if err := l.check(n); err != nil {
+			// This caller cannot use the sample. Drop earlier allowances too:
+			// the latest measurement may already be below the watermark.
+			d.invalidate()
 			return err
 		}
 		if d.generation != generation {
