@@ -52,6 +52,12 @@ func MergeConfigsWithExplicit(base, override *Config, ex *cliExplicit) *Config {
 	if ex.Debug {
 		result.Debug = override.Debug
 	}
+	if ex.StatisticsMode {
+		result.Statistics.Mode = override.Statistics.Mode
+	}
+	if ex.StatisticsDir {
+		result.Statistics.Dir = override.Statistics.Dir
+	}
 	if ex.CacheDir && override.CacheDir != "" {
 		result.CacheDir = override.CacheDir
 	}
@@ -213,6 +219,12 @@ func MergeConfigs(base, override *Config) *Config {
 	}
 
 	// Override non-zero values
+	if override.Statistics.Mode != "" {
+		result.Statistics.Mode = override.Statistics.Mode
+	}
+	if override.Statistics.Dir != "" {
+		result.Statistics.Dir = override.Statistics.Dir
+	}
 	if override.Debug {
 		result.Debug = override.Debug
 	}

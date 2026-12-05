@@ -36,6 +36,7 @@ import (
 // YAMLConfig represents the YAML configuration file structure.
 // It uses a more user-friendly structure that maps to the internal Config.
 type YAMLConfig struct {
+	Statistics     StatisticsConfig       `yaml:"statistics"`
 	Metalink       *metalink.Config       `yaml:"metalink"`
 	SharedCache    *sharedcache.Config    `yaml:"shared_cache"`
 	Resources      ResourceConfig         `yaml:"resources"`
@@ -293,6 +294,7 @@ func yamlConfigToConfig(yamlCfg *YAMLConfig) *Config {
 	}
 
 	cfg := &Config{
+		Statistics:   yamlCfg.Statistics,
 		Metalink:     yamlCfg.Metalink,
 		SharedCache:  yamlCfg.SharedCache,
 		MirrorHealth: yamlCfg.MirrorHealth,

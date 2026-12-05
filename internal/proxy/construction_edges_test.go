@@ -101,14 +101,24 @@ func TestHomeStatisticsCountsMetadataAndReusesSnapshot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(meta, "entry"), []byte("metadata"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := getHomeStats(dir)
+	history := filepath.Join(dir, ".apt-proxy-stats")
+	if err := os.Mkdir(history, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(history, "day.json"), []byte("history"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := getHomeStats(dir, history)
+	if s.cacheSizeLabel != "8 B" {
+		t.Fatalf("cache includes statistics files: %s", s.cacheSizeLabel)
+	}
 	if s.filesNumberLabel != "1" {
 		t.Fatalf("metadata count=%s", s.filesNumberLabel)
 	}
-	if getHomeStats(dir) != s {
+	if getHomeStats(dir, history) != s {
 		t.Fatal("fresh stats not reused")
 	}
-	if computeHomeStats("").diskAvailable == LabelNoValidValue {
+	if computeHomeStats("", "").diskAvailable == LabelNoValidValue {
 		t.Fatal("empty cache path failed working-directory disk probe")
 	}
 }

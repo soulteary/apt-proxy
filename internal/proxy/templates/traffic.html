@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cache traffic · APT Proxy</title>
+    <link rel="icon" href="/static/apt-proxy-logo.png">
+    <script defer src="/static/traffic.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; color: #2a2a2a; background: #f5f4f1; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+        main { max-width: 1160px; margin: auto; padding: 32px 20px; }
+        a { color: #885315; }
+        h1 { margin: .35em 0; }
+        h2 { margin: 0; font-size: 1.2rem; }
+        p { margin: .5em 0; }
+        label, input, select, button { font: inherit; }
+        input, select, button { border: 1px solid #b9b8b4; border-radius: 5px; padding: .3em .6em; background: #fff; color: inherit; }
+        button { cursor: pointer; }
+        .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .7em; margin: 1em 0; }
+        .panel { background: #fff; border: 1px solid #dfdedb; border-radius: 10px; margin-top: 16px; padding: 20px; }
+        .scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        th, td { padding: .55em; border-bottom: 1px solid #e5e4e0; text-align: right; white-space: nowrap; }
+        th:first-child { text-align: left; }
+        #sum { background: #f5f4f1; font-weight: 650; }
+        small { color: #555; }
+        #metadata { font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+<main>
+    <a href="/">APT Proxy</a>
+    <h1>Cache traffic</h1>
+    <div class="controls">
+        <label for="window">Last</label>
+        <select id="window"><option value="24h">24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select>
+        <button type="button" id="refresh">Refresh</button>
+    </div>
+    <noscript>Enable JavaScript to view the report, or request <a href="/api/cache/traffic">the JSON report</a>.</noscript>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="auth" hidden autocomplete="off">
+        <label for="key">API key</label>
+        <input type="password" id="key" required autocomplete="off">
+        <button type="submit">View report</button>
+    </form>
+    <section id="report" class="panel" hidden>
+        <h2>Repository traffic</h2>
+        <p id="metadata"></p>
+        <p id="persistence"></p>
+        <div class="controls">
+            <label for="measure">Breakdown</label>
+            <select id="measure"><option value="requests">Requests</option><option value="downstream_bytes">Downstream bytes</option></select>
+            <label><input type="checkbox" id="details"> Show skips and other outcomes</label>
+        </div>
+        <div class="scroll">
+            <table>
+                <thead><tr><th scope="col">Repository</th><th scope="col">Upstream</th><th scope="col">Downstream</th><th scope="col">Hits</th><th scope="col">Misses</th><th scope="col" class="detail" hidden>Skips</th><th scope="col" class="detail" hidden>Other</th><th scope="col">Total</th><th scope="col">Hit rate</th></tr></thead>
+                <tbody id="sum"></tbody>
+                <tbody id="rows"></tbody>
+            </table>
+        </div>
+        <p><small>Hit rate = hits / (hits + misses) for the selected breakdown. Totals include skips and other outcomes. Upstream and downstream count HTTP response bodies.</small></p>
+    </section>
+</main>
+</body>
+</html>

@@ -92,6 +92,9 @@ func ValidateConfig(config *Config) error {
 	if err := config.MirrorHealth.Validate(); err != nil {
 		return err
 	}
+	if err := config.Statistics.Validate(); err != nil {
+		return err
+	}
 
 	if _, err := access.NewClients(config.Security.DownloadAllowCIDRs, config.Security.DownloadDenyCIDRs); err != nil {
 		return err

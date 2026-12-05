@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/soulteary/apt-proxy/internal/distro"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 	logger "github.com/soulteary/logger-kit/v3"
 )
@@ -37,7 +38,8 @@ func TestRepositoryConcurrentColdDownloads(t *testing.T) {
 	defer unblock()
 	st := newTestState()
 	st.SetMirror(distro.TypeUbuntu, upstream.URL+"/ubuntu/")
-	ps, err := NewPackageStruct(Options{State: st, Registry: newTestRegistry(), Mode: distro.TypeUbuntu, Logger: logger.Default()})
+	stats := newTrafficTotals()
+	ps, err := NewPackageStruct(Options{Traffic: stats, State: st, Registry: newTestRegistry(), Mode: distro.TypeUbuntu, Logger: logger.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +115,13 @@ func TestRepositoryConcurrentColdDownloads(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Fatalf("cold download contacted upstream %d times, want 1", hits.Load())
+	}
+	// Sixteen completed requests and one canceled waiter. The canceled request
+	// never committed a cache result or delivered a body.
+	if stats.requests[traffic.Miss] != 1 || stats.requests[traffic.Hit] != 15 || stats.requests[traffic.Other] != 1 ||
+		stats.upstream != uint64(len("complete-package")) ||
+		stats.downstream[traffic.Hit]+stats.downstream[traffic.Miss] != 16*uint64(len("complete-package")) || stats.downstream[traffic.Other] != 0 {
+		t.Fatalf("coalesced traffic: upstream=%d requests=%v downstream=%v", stats.upstream, stats.requests, stats.downstream)
 	}
 	rec := request(ctx)
 	if rec.Body.String() != "complete-package" || hits.Load() != 1 {

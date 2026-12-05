@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/soulteary/apt-proxy/internal/traffic"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
 
@@ -138,6 +139,7 @@ func (p *Policy) WrapHandler(cached, uncached http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !publicRequest(req) {
+			traffic.MarkSkip(req.Context())
 			uncached.ServeHTTP(&privateWriter{ResponseWriter: w}, req)
 			return
 		}

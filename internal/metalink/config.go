@@ -19,6 +19,7 @@ import (
 
 	"github.com/soulteary/apt-proxy/internal/access"
 	"github.com/soulteary/apt-proxy/internal/resource"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 )
 
 const (
@@ -170,7 +171,7 @@ func New(cfg *Config, upstream *access.UpstreamConfig, budgets ...*resource.Mana
 		return nil, fmt.Errorf("metalink.source_url: %w", err)
 	}
 	base := &http.Transport{ResponseHeaderTimeout: time.Duration(cfgCopy.TimeoutSeconds) * time.Second, MaxIdleConns: 32, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, DisableCompression: true}
-	transport := guard.Transport(base)
+	transport := traffic.UpstreamTransport{RoundTripper: guard.Transport(base)}
 	policyJSON, _ := json.Marshal(struct {
 		Config   Config
 		Upstream *access.UpstreamConfig

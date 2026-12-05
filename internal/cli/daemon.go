@@ -49,6 +49,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/state"
 	"github.com/soulteary/apt-proxy/internal/storage"
 	"github.com/soulteary/apt-proxy/internal/storage/s3vfs"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 	prometheusmetrics "github.com/soulteary/httpcache-kit/v4/prometheusmetrics"
 	vfs "github.com/soulteary/vfs-kit"
@@ -61,9 +62,10 @@ type Server struct {
 	mirrorRefreshMu     sync.Mutex
 	resources           *resource.Manager
 	downloadClients     *access.Clients
-	config              *config.Config           // Application configuration
-	cache               httpcache.ExtendedCache  // HTTP cache implementation with management capabilities
-	cacheProxy          *httpcache.Handler       // Shared HTTP cache wrapper; drained before backend close
+	config              *config.Config          // Application configuration
+	cache               httpcache.ExtendedCache // HTTP cache implementation with management capabilities
+	cacheProxy          *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
+	traffic             *traffic.Store
 	s3fs                *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
 	state               *state.AppState          // Per-server runtime state (proxy mode, mirror URLs)
 	registry            *distro.Registry         // Per-server distribution registry
@@ -87,6 +89,9 @@ type Server struct {
 func NewServer(cfg *config.Config) (*Server, error) {
 	if cfg == nil {
 		return nil, errNilConfig
+	}
+	if err := cfg.Statistics.Validate(); err != nil {
+		return nil, err
 	}
 
 	downloadClients, err := access.NewClients(cfg.Security.DownloadAllowCIDRs, cfg.Security.DownloadDenyCIDRs)
@@ -114,6 +119,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	s.initLogger()
 
 	if err := s.initialize(); err != nil {
+		if s.traffic != nil {
+			_ = s.traffic.Close()
+		}
 		return nil, wrapErr(apperrors.ErrServerInit, "failed to initialize server", err)
 	}
 
@@ -299,7 +307,13 @@ func (s *Server) initialize() error {
 	}
 	s.logPassthrough(allowlist)
 
+	s.traffic = traffic.New(s.config.Statistics.Mode, s.config.StatisticsDir())
+	var recorder traffic.Recorder
+	if s.config.Statistics.Mode != "off" {
+		recorder = s.traffic
+	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
+		Traffic:   recorder,
 		Resources: s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
 			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
@@ -730,6 +744,12 @@ func (s *Server) shutdown() error {
 		}
 	}
 	cancelDrain()
+
+	if s.traffic != nil {
+		if err := s.traffic.Close(); err != nil {
+			s.log.Warn().Err(err).Msg("could not persist traffic history at shutdown")
+		}
+	}
 
 	// Close cache only after background writes have drained, then stop cleanup
 	// goroutines and release file locks.

@@ -65,6 +65,7 @@ const homeStatsTTL = 5 * time.Second
 
 type homeStatsSnapshot struct {
 	cacheDir         string
+	statisticsDir    string
 	cacheSizeLabel   string
 	filesNumberLabel string
 	diskAvailable    string
@@ -78,9 +79,9 @@ var (
 	homeStatsGroup singleflight.Group
 )
 
-func computeHomeStats(cacheDir string) *homeStatsSnapshot {
+func computeHomeStats(cacheDir, statisticsDir string) *homeStatsSnapshot {
 	cacheSizeLabel := LabelNoValidValue
-	if cacheSize, err := system.DirSize(cacheDir); err == nil {
+	if cacheSize, err := system.DirSizeExcept(cacheDir, statisticsDir); err == nil {
 		cacheSizeLabel = system.ByteCountDecimal(cacheSize)
 	}
 
@@ -109,6 +110,7 @@ func computeHomeStats(cacheDir string) *homeStatsSnapshot {
 
 	return &homeStatsSnapshot{
 		cacheDir:         cacheDir,
+		statisticsDir:    statisticsDir,
 		cacheSizeLabel:   cacheSizeLabel,
 		filesNumberLabel: filesNumberLabel,
 		diskAvailable:    diskAvailableLabel,
@@ -120,27 +122,30 @@ func computeHomeStats(cacheDir string) *homeStatsSnapshot {
 
 // getHomeStats returns a (possibly cached) snapshot. Reads are lock-free; on
 // expiry, singleflight collapses concurrent refreshes into a single FS walk.
-func getHomeStats(cacheDir string) *homeStatsSnapshot {
-	if cur := homeStatsCache.Load(); cur != nil && cur.cacheDir == cacheDir && time.Now().Before(cur.expiresAt) {
+func getHomeStats(cacheDir, statisticsDir string) *homeStatsSnapshot {
+	valid := func(cur *homeStatsSnapshot) bool {
+		return cur != nil && cur.cacheDir == cacheDir && cur.statisticsDir == statisticsDir && time.Now().Before(cur.expiresAt)
+	}
+	if cur := homeStatsCache.Load(); valid(cur) {
 		return cur
 	}
-	v, _, _ := homeStatsGroup.Do(cacheDir, func() (interface{}, error) {
+	v, _, _ := homeStatsGroup.Do(cacheDir+"\x00"+statisticsDir, func() (interface{}, error) {
 		// Re-check after acquiring the singleflight slot in case another
 		// goroutine just refreshed.
-		if cur := homeStatsCache.Load(); cur != nil && cur.cacheDir == cacheDir && time.Now().Before(cur.expiresAt) {
+		if cur := homeStatsCache.Load(); valid(cur) {
 			return cur, nil
 		}
-		s := computeHomeStats(cacheDir)
+		s := computeHomeStats(cacheDir, statisticsDir)
 		homeStatsCache.Store(s)
 		return s, nil
 	})
 	return v.(*homeStatsSnapshot)
 }
 
-func RenderInternalUrls(url string, cacheDir string) (string, int) {
+func RenderInternalUrls(url, cacheDir, statisticsDir string) (string, int) {
 	switch GetInternalResType(url) {
 	case TypeHome:
-		s := getHomeStats(cacheDir)
+		s := getHomeStats(cacheDir, statisticsDir)
 		return GetBaseTemplate(s.cacheSizeLabel, s.filesNumberLabel, s.diskAvailable, s.memoryUsage, s.goroutine), 200
 	case TypePing:
 		return "pong", http.StatusOK

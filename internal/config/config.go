@@ -32,6 +32,7 @@ const (
 
 // Config holds all application configuration
 type Config struct {
+	Statistics              StatisticsConfig       `yaml:"statistics"`
 	Metalink                *metalink.Config       `yaml:"metalink"`
 	SharedCache             *sharedcache.Config    `yaml:"shared_cache"`
 	MirrorHealth            *mirrorhealth.Config   `yaml:"mirror_health"`

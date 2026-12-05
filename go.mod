@@ -3,6 +3,7 @@ module github.com/soulteary/apt-proxy
 go 1.27.4
 
 require (
+	github.com/felixge/httpsnoop v1.1.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/soulteary/cli-kit v1.9.4
