@@ -61,3 +61,28 @@ replacement even when timestamps and body digests match. Include this additional
 descriptor per live retrieved resource when sizing process file-descriptor
 limits. Integrity hashing uses streaming reads rather than a package-sized
 in-memory buffer; it still adds complete-body I/O before a hit.
+
+
+## Optional disk read optimizations
+
+Both options default to false. They use the existing native disk cache format.
+
+```yaml
+cache:
+  integrity: sha256
+  verified_snapshots: true
+  vary_metadata_lookup: true
+```
+
+With `verified_snapshots`, a full GET can send the bytes verified for that
+request. The limit is 8 MiB per object and 32 MiB in total for active and
+reusable buffers. An object that exceeds either limit follows the existing
+verify-and-rewind path. Later hits verify the file again. HEAD and Range still
+verify the complete selected representation.
+
+With `vary_metadata_lookup`, the proxy checks the base entry's private
+metadata and body size before selecting a variant. It verifies the entire
+selected body before sending a response. A same-length change confined to the
+unused base body can leave a sound variant eligible for reuse. Missing or
+truncated base bodies still cause a miss. This option requires SHA-256 mode.
+S3 uses its existing read path with either setting.

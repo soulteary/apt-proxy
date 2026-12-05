@@ -85,7 +85,23 @@ func (c *VerifiedCache) retrieve(key string, recheck bool) (*httpcache.Resource,
 		}
 	}
 	res, err := retrieve(privateCacheNamespace + key)
+	return verifyRetrieved(key, res, err)
+}
+
+func isGETCacheKey(key string) bool {
+	return strings.HasPrefix(key, "GET:") || strings.HasPrefix(key, variedGETCacheKeyPrefix)
+}
+
+func declaredLength(raw string) (int64, bool) {
+	n, err := strconv.ParseInt(raw, 10, 64)
+	return n, err == nil && n >= 0
+}
+
+func verifyRetrieved(key string, res *httpcache.Resource, err error) (*httpcache.Resource, error) {
 	if err != nil {
+		if res != nil {
+			_ = res.Close()
+		}
 		return nil, err
 	}
 	// Do not replay legacy session responses created before cookie isolation.
@@ -94,15 +110,15 @@ func (c *VerifiedCache) retrieve(key string, recheck bool) (*httpcache.Resource,
 		return nil, httpcache.ErrNotFoundInCache
 	}
 	// HEAD metadata describes the GET body without carrying that body.
-	if !strings.HasPrefix(key, "GET:") && !strings.HasPrefix(key, variedGETCacheKeyPrefix) {
+	if !isGETCacheKey(key) {
 		return res, nil
 	}
 	raw := res.Header().Get("Content-Length")
 	if raw == "" {
 		return res, nil
 	}
-	expected, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || expected < 0 {
+	expected, valid := declaredLength(raw)
+	if !valid {
 		_ = res.Close()
 		return nil, httpcache.ErrNotFoundInCache
 	}

@@ -35,9 +35,9 @@ type observedSharedMiss struct {
 	once   sync.Once
 }
 
-func (c *observedSharedMiss) Retrieve(key string) (*httpcache.Resource, error) {
-	res, err := c.VerifiedCache.Retrieve(key)
-	if errors.Is(err, httpcache.ErrNotFoundInCache) {
+func (c *observedSharedMiss) RetrieveForRequest(key string, options httpcache.RequestLookupOptions) (*httpcache.Resource, error) {
+	res, err := c.VerifiedCache.RetrieveForRequest(key, options)
+	if !options.Recheck && errors.Is(err, httpcache.ErrNotFoundInCache) {
 		c.once.Do(func() { close(c.missed) })
 	}
 	return res, err
