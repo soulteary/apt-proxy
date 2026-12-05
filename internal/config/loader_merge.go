@@ -52,6 +52,15 @@ func MergeConfigsWithExplicit(base, override *Config, ex *cliExplicit) *Config {
 	if ex.Debug {
 		result.Debug = override.Debug
 	}
+	if ex.RankingPackages {
+		result.Statistics.Rankings.Packages = override.Statistics.Rankings.Packages
+	}
+	if ex.RankingClients {
+		result.Statistics.Rankings.Clients = override.Statistics.Rankings.Clients
+	}
+	if ex.RankingClientSource {
+		result.Statistics.Rankings.ClientSource = override.Statistics.Rankings.ClientSource
+	}
 	if ex.StatisticsMode {
 		result.Statistics.Mode = override.Statistics.Mode
 	}
@@ -219,6 +228,15 @@ func MergeConfigs(base, override *Config) *Config {
 	}
 
 	// Override non-zero values
+	if override.Statistics.Rankings.Packages {
+		result.Statistics.Rankings.Packages = true
+	}
+	if override.Statistics.Rankings.Clients {
+		result.Statistics.Rankings.Clients = true
+	}
+	if override.Statistics.Rankings.ClientSource != "" {
+		result.Statistics.Rankings.ClientSource = override.Statistics.Rankings.ClientSource
+	}
 	if override.Statistics.Mode != "" {
 		result.Statistics.Mode = override.Statistics.Mode
 	}

@@ -78,11 +78,11 @@ type route struct {
 // management API and, for all remaining paths, the caching repository proxy.
 func (s *Server) newHandler() http.Handler {
 	// Read-only statistics may be exposed without a key for compatibility, but
-	// mutating management routes fail closed unless authentication is configured.
+	// detailed rankings and mutating routes require configured authentication.
 	apiHandler := func(h http.HandlerFunc) http.Handler {
 		return s.rateLimitMiddleware.Wrap(s.authMiddleware.WrapFunc(h))
 	}
-	mutatingAPIHandler := func(h http.HandlerFunc) http.Handler {
+	privateAPIHandler := func(h http.HandlerFunc) http.Handler {
 		if !s.authMiddleware.IsEnabled() {
 			return s.rateLimitMiddleware.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				api.WriteAppError(w, apperrors.New(
@@ -96,6 +96,7 @@ func (s *Server) newHandler() http.Handler {
 
 	healthz := health.Handler(s.healthAggregator)
 	trafficReport := apiHandler(s.handleCacheTraffic)
+	rankingReport := privateAPIHandler(s.handleRankings)
 	ping := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "pong")
@@ -110,8 +111,14 @@ func (s *Server) newHandler() http.Handler {
 			proxy.HandleHomePage(w, r, s.config.CacheDir, s.config.StatisticsDir())
 		})},
 		"/static/apt-proxy-logo.png": {handler: http.HandlerFunc(proxy.ServeStaticLogo)},
-		"/traffic":                   {handler: http.HandlerFunc(proxy.ServeTrafficPage)},
-		"/static/traffic.js":         {handler: http.HandlerFunc(proxy.ServeTrafficScript)},
+		"/rankings":                  {handler: http.HandlerFunc(proxy.ServeRankingsPage)},
+		"/static/rankings.js":        {handler: http.HandlerFunc(proxy.ServeRankingsScript)},
+		"/api/cache/rankings": {handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			rankingReport.ServeHTTP(w, r)
+		}), anyMethod: true},
+		"/traffic":           {handler: http.HandlerFunc(proxy.ServeTrafficPage)},
+		"/static/traffic.js": {handler: http.HandlerFunc(proxy.ServeTrafficScript)},
 
 		"/_/ping": {handler: ping, anyMethod: true},
 		"/api/cache/traffic": {handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,9 +126,9 @@ func (s *Server) newHandler() http.Handler {
 			trafficReport.ServeHTTP(w, r)
 		}), anyMethod: true},
 		"/api/cache/stats":     {handler: apiHandler(s.cacheHandler.HandleCacheStats), anyMethod: true},
-		"/api/cache/purge":     {handler: mutatingAPIHandler(s.cacheHandler.HandleCachePurge), anyMethod: true},
-		"/api/cache/cleanup":   {handler: mutatingAPIHandler(s.cacheHandler.HandleCacheCleanup), anyMethod: true},
-		"/api/mirrors/refresh": {handler: mutatingAPIHandler(s.mirrorsHandler.HandleMirrorsRefresh), anyMethod: true},
+		"/api/cache/purge":     {handler: privateAPIHandler(s.cacheHandler.HandleCachePurge), anyMethod: true},
+		"/api/cache/cleanup":   {handler: privateAPIHandler(s.cacheHandler.HandleCacheCleanup), anyMethod: true},
+		"/api/mirrors/refresh": {handler: privateAPIHandler(s.mirrorsHandler.HandleMirrorsRefresh), anyMethod: true},
 		"/api/mirrors/status":  {handler: apiHandler(s.handleMirrorStatus), anyMethod: true},
 	}
 

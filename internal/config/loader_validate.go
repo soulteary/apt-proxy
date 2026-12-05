@@ -96,6 +96,10 @@ func ValidateConfig(config *Config) error {
 		return err
 	}
 
+	if _, _, err := config.RankingSources(); err != nil {
+		return err
+	}
+
 	if _, err := access.NewClients(config.Security.DownloadAllowCIDRs, config.Security.DownloadDenyCIDRs); err != nil {
 		return err
 	}
