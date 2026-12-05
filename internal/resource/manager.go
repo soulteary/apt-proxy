@@ -121,7 +121,8 @@ func (l *Lease) Reserve(n int64) error {
 	}
 	// A shared probe counts for this file only if it starts after its first
 	// write attempt. The file may not yet exist when its lease is created.
-	if n > 0 && l.needsDisk() && l.firstProbe == 0 {
+	firstWrite := n > 0 && l.needsDisk() && l.firstProbe == 0
+	if firstWrite {
 		l.firstProbe = m.disk.sequence + 1
 	}
 	if n == 0 || !l.needsDisk() || l.useCredit(n) {
@@ -130,7 +131,7 @@ func (l *Lease) Reserve(n int64) error {
 		return nil
 	}
 	m.mu.Unlock()
-	return l.reserveOnDisk(n)
+	return l.reserveOnDisk(n, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
 }
 
 // check and charge run with manager.mu held.

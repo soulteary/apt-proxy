@@ -10,14 +10,13 @@ import (
 
 const diskProbeLifetime = 100 * time.Millisecond
 
-// probe serializes filesystem queries. All other fields are protected by
-// Manager.mu, which remains available to releases and memory-only writers.
+// probe serializes queries that can replenish shared credit. First handler
+// writes may query independently. Manager.mu protects both windows and their
+// generations and is released while a filesystem query runs.
 type diskAdmission struct {
 	probe        chan struct{}
 	generation   uint64
 	sequence     uint64
-	duringProbe  int64
-	refreshing   bool
 	spool, cache diskWindow
 }
 
@@ -53,9 +52,6 @@ func (l *Lease) window() *diskWindow {
 func (d *diskAdmission) spend(n int64) {
 	d.cache.credit = max(0, d.cache.credit-n)
 	d.spool.credit = max(0, d.spool.credit-n)
-	if d.refreshing {
-		d.duringProbe += n
-	}
 }
 
 // A new file must inspect its own destination before it can spend credit.
@@ -69,13 +65,38 @@ func (l *Lease) useCredit(n int64) bool {
 	return true
 }
 
-func (l *Lease) reserveOnDisk(n int64) error {
-	m := l.manager
+// A new handler spool must measure its destination on its first write. If a
+// query is already running, it can take its own measurement for this write.
+// The regular probe is the only one allowed to replenish shared credit.
+func (l *Lease) claimProbe(firstHandlerWrite bool) (bool, error) {
+	gate := l.manager.disk.probe
+	if firstHandlerWrite {
+		select {
+		case gate <- struct{}{}:
+			return true, nil
+		default:
+			return false, nil
+		}
+	}
 	select {
-	case m.disk.probe <- struct{}{}:
-		defer func() { <-m.disk.probe }()
+	case gate <- struct{}{}:
+		return true, nil
 	case <-l.ctx.Done():
-		return l.ctx.Err()
+		return false, l.ctx.Err()
+	}
+}
+
+// diskHeld returns outstanding reservations for disk-backed stages with m.mu held.
+func (m *Manager) diskHeld() int64 { return m.used - m.kinds[StageS3Inline] }
+
+func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
+	m := l.manager
+	ownsProbe, err := l.claimProbe(firstHandlerWrite)
+	if err != nil {
+		return err
+	}
+	if ownsProbe {
+		defer func() { <-m.disk.probe }()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -88,49 +109,54 @@ func (l *Lease) reserveOnDisk(n int64) error {
 			return nil
 		}
 		d := &m.disk
-		d.refreshing = true
-		d.sequence++
-		d.duringProbe = 0
-		// Existing writers can use already unspent bytes during statfs.
-		// Keep room for this caller within the same process-wide batch.
 		batch := m.cfg.DiskProbeBatchBytes
-		room := max(0, batch-n)
-		d.cache.credit = min(d.cache.credit, room)
-		d.spool.credit = min(d.spool.credit, room)
-		w := l.window()
-		generation, held := d.generation, m.used
+		if ownsProbe {
+			d.sequence++
+			// Leave room for this reservation when other writers use existing credit.
+			room := max(0, batch-n)
+			d.cache.credit = min(d.cache.credit, room)
+			d.spool.credit = min(d.spool.credit, room)
+		}
+		generation, held, diskHeld := d.generation, m.used, m.diskHeld()
 		start := time.Now()
 		m.mu.Unlock()
 		free, err := l.available()
 		m.mu.Lock()
-		d.refreshing = false
 		if err != nil {
 			d.invalidate()
 			return fmt.Errorf("%w: inspect staging disk: %w", ErrAdmission, err)
 		}
 		if err := l.check(n); err != nil {
-			// This caller cannot use the sample. Drop earlier allowances too:
-			// the latest measurement may already be below the watermark.
 			d.invalidate()
 			return err
 		}
-		if d.generation != generation {
-			// A file was closed or partially written during the
-			// query. Its old sample cannot grant bytes to another stage.
-			continue
-		}
-		// Previously admitted writes may reach the disk after statfs returns.
-		// Account for both the initial reservations and the current total.
-		held = max(held, m.used)
-		if free < m.cfg.MinFreeBytes || held > free-m.cfg.MinFreeBytes || n > free-m.cfg.MinFreeBytes-held {
+		room := free - m.cfg.MinFreeBytes
+		if free < m.cfg.MinFreeBytes || m.used > room || n > room-m.used {
 			d.invalidate()
 			return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
 		}
-		if m.waitingForBody == 0 && n <= batch && free-m.cfg.MinFreeBytes-held >= 2*batch {
-			w.credit = batch - d.duringProbe
+		if generation != d.generation {
+			// A publication, refund or more recent failure invalidated this sample.
+			continue
+		}
+		// In batched mode every disk release or close invalidates a measurement.
+		// Within one generation diskHeld can only grow. Keep all original holds,
+		// plus disk grants made during the query even when inline memory was freed.
+		during := max(0, m.diskHeld()-diskHeld)
+		if held > room || during > room-held || n > room-held-during {
+			d.invalidate()
+			return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
+		}
+		room = min(room-m.used, room-held-during)
+		if ownsProbe && m.waitingForBody == 0 && n <= batch && room >= 2*batch {
+			w := l.window()
+			w.credit = max(0, batch-during)
 			w.sequence = d.sequence
 			w.until = start.Add(diskProbeLifetime)
-		} else {
+		} else if room < 2*batch {
+			// A newer low reading also invalidates concurrent independent samples.
+			d.invalidate()
+		} else if ownsProbe {
 			d.cache.credit, d.spool.credit = 0, 0
 		}
 		d.spend(n)
