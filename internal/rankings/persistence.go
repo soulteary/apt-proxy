@@ -222,15 +222,6 @@ func (s *Store) Close() error {
 	return d.closeErr
 }
 
-func syncDirectory(dir string) error {
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	return f.Sync()
-}
-
 func hourName(k Kind, at int64) string { return string(k) + "-" + strconv.FormatInt(at, 10) + ".bin" }
 func parseHour(name string) (Kind, int64, bool) {
 	for _, k := range []Kind{Packages, Clients} {

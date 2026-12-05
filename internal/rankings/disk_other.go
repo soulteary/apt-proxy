@@ -13,3 +13,5 @@ import (
 func openPrivateFile(string, bool) (*os.File, error) {
 	return nil, errors.New("disk rankings require private files and a local advisory lock")
 }
+
+func syncDirectory(string) error { return errors.ErrUnsupported }

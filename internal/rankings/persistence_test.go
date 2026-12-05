@@ -700,3 +700,23 @@ func TestRankingCheckpointsOnUTCMinute(t *testing.T) {
 		}
 	})
 }
+
+func TestSyncDirectoryRequiresDirectoryDescriptor(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, link} {
+		if err := syncDirectory(path); err == nil {
+			t.Errorf("accepted %s", path)
+		}
+	}
+	if err := syncDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+}

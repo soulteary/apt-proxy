@@ -35,3 +35,14 @@ func openPrivateFile(path string, lock bool) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// Sync the parent after an atomic replacement. A regular file or symlink
+// at the configured directory path cannot stand in for that directory.
+func syncDirectory(dir string) error {
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	return unix.Fsync(fd)
+}
