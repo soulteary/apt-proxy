@@ -39,7 +39,7 @@ func TestByHashDeliveryAfterUpstreamClosesContext(t *testing.T) {
 		defer cancel()
 		tr := policy.WrapTransportWithDirectStage(edgeRoundTripper(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: cancelAfterRead{strings.NewReader(payload), cancel}, ContentLength: -1}, nil
-		}), dir, nil)
+		}), dir, nil, NewDirectStages())
 		res, err := tr.RoundTrip(r.WithContext(ctx))
 		if err != nil {
 			t.Errorf("verified response lost when closing upstream: %v", err)

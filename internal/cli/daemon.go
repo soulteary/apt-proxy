@@ -339,16 +339,17 @@ func (s *Server) initialize() error {
 	if s.config.Statistics.Mode != "off" {
 		recorder = s.traffic
 	}
+	var stages *sharedcache.DirectStages
+	if cacheConfig.DirectStage {
+		stages = sharedcache.NewDirectStages()
+	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
-		DirectStage: cacheConfig.DirectStage,
-		Traffic:     recorder,
-		Rankings:    rankingObserver,
-		Resources:   s.resources,
+		DirectStages: stages,
+		Traffic:      recorder,
+		Rankings:     rankingObserver,
+		Resources:    s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
-			if cacheConfig.DirectStage {
-				return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources)
-			}
-			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
+			return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources, stages)
 		},
 		MirrorHealth:                s.config.MirrorHealth,
 		Metalink:                    s.config.Metalink,

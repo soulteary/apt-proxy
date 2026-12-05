@@ -77,6 +77,13 @@ func stageGET(t *testing.T, web *httptest.Server, path string) *http.Response {
 	return resp
 }
 
+func assertStageGET(t *testing.T, s *Server, web *httptest.Server, path string, body []byte, label, trailer string) http.Header {
+	t.Helper()
+	res := stageGET(t, web, path) //nolint:bodyclose // assertRepositoryStagingResponse drains and closes the body.
+	assertRepositoryStagingResponse(t, s, res, body, label, trailer)
+	return res.Header
+}
+
 func writeStageRepresentation(w http.ResponseWriter, kind string, body []byte) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	if kind == "known" || kind == "byhash-fixed" {
@@ -105,24 +112,39 @@ func TestDirectStageAdmissionAndRestart(t *testing.T) {
 				writeStageRepresentation(w, kind, body)
 			}))
 			defer origin.Close()
+			var peer string
+			if strings.HasPrefix(kind, "byhash") {
+				mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					calls.Add(1)
+					w.WriteHeader(http.StatusBadGateway)
+				}))
+				defer mirror.Close()
+				peer = mirror.URL + "/ubuntu/"
+			}
 			synctest.Test(t, func(t *testing.T) {
 				on := true
 				cfg := stageRepositoryConfig(t, origin.URL, &on)
+				if peer != "" {
+					repo := &cfg.SharedCache.Repositories[0]
+					repo.Bases = append(repo.Bases, peer)
+				}
 				path := stageURL(kind, body)
 				s, web, stop := stageHTTPServer(t, cfg)
-				r := stageGET(t, web, path)
-				assertRepositoryStagingResponse(t, s, r, body, "MISS", "ADMITTED")
-				if kind == "unknown" && r.Header.Get("X-Repository-Trailer") != "complete" {
+				header := assertStageGET(t, s, web, path, body, "MISS", "ADMITTED")
+				if kind == "unknown" && header.Get("X-Repository-Trailer") != "complete" {
 					t.Fatal("verified trailer lost")
 				}
 				usage, cache := s.resources.Stats(), s.cache.Stats()
 				if cache.ItemCount != 1 || usage.PeakTemporaryBytes != cache.TotalSize || cache.TotalSize <= int64(len(body)) {
 					t.Fatalf("one temporary body plus its serialized header: usage=%+v cache=%+v", usage, cache)
 				}
-				assertRepositoryStagingResponse(t, s, stageGET(t, web, path), body, "HIT", "")
+				assertStageGET(t, s, web, path, body, "HIT", "")
 				stop()
+				if peer != "" {
+					cfg.Mirrors.Ubuntu = peer
+				}
 				reopened, web, stopAgain := stageHTTPServer(t, cfg)
-				assertRepositoryStagingResponse(t, reopened, stageGET(t, web, path), body, "HIT", "")
+				assertStageGET(t, reopened, web, path, body, "HIT", "")
 				stopAgain()
 				if calls.Load() != 1 {
 					t.Fatalf("origin requests: %d", calls.Load())
@@ -177,8 +199,7 @@ func TestDirectStageFallbackKeepsOverlappingCharges(t *testing.T) {
 				}
 			}
 			for range 2 {
-				r := stageGET(t, web, stageURL(tc.kind, body))
-				assertRepositoryStagingResponse(t, s, r, body, "MISS", "SKIP")
+				assertStageGET(t, s, web, stageURL(tc.kind, body), body, "MISS", "SKIP")
 			}
 			if calls.Load() != 2 || s.cache.Stats().ItemCount != 0 || s.resources.Stats().PeakTemporaryBytes > 1<<20 {
 				t.Fatalf("fallback admission: calls=%d cache=%+v usage=%+v", calls.Load(), s.cache.Stats(), s.resources.Stats())
@@ -258,7 +279,7 @@ func TestDirectStageCrashRecovery(t *testing.T) {
 	defer origin.Close()
 	cfg := stageRepositoryConfig(t, origin.URL, &on)
 	s, web, stop := stageHTTPServer(t, cfg)
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, warmPath), complete, "MISS", "ADMITTED")
+	assertStageGET(t, s, web, warmPath, complete, "MISS", "ADMITTED")
 	stop()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDirectStageCrashRecovery$")
 	cmd.Env = append(os.Environ(), rootEnv+"="+cfg.CacheDir, originEnv+"="+origin.URL)
@@ -299,9 +320,9 @@ func TestDirectStageCrashRecovery(t *testing.T) {
 	if files, err := filepath.Glob(pattern); err != nil || len(files) != 0 {
 		t.Fatalf("orphan after startup: %v %v", files, err)
 	}
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, warmPath), complete, "HIT", "")
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, partialPath), complete, "MISS", "ADMITTED")
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, partialPath), complete, "HIT", "")
+	assertStageGET(t, s, web, warmPath, complete, "HIT", "")
+	assertStageGET(t, s, web, partialPath, complete, "MISS", "ADMITTED")
+	assertStageGET(t, s, web, partialPath, complete, "HIT", "")
 	if hits.Load() != 2 {
 		t.Fatalf("interrupted package reached mirror %d times", hits.Load())
 	}
@@ -418,8 +439,8 @@ func TestDirectStageFixedLengthTruncation(t *testing.T) {
 	if usage := s.resources.Stats(); usage.ActiveDownloads != 0 || usage.TemporaryBytes != 0 || s.cache.Stats().ItemCount != 0 {
 		t.Fatalf("truncated fill: usage=%+v cache=%+v", usage, s.cache.Stats())
 	}
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, path), full, "MISS", "ADMITTED")
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, path), full, "HIT", "")
+	assertStageGET(t, s, web, path, full, "MISS", "ADMITTED")
+	assertStageGET(t, s, web, path, full, "HIT", "")
 	if calls.Load() != 2 {
 		t.Fatalf("origin requests=%d", calls.Load())
 	}
@@ -455,8 +476,19 @@ func TestDirectStageConcurrentVerificationBudget(t *testing.T) {
 		res *http.Response
 		err error
 	}
-	result := make(chan response, 1)
-	go func() { r, e := web.Client().Get(web.URL + firstPath); result <- response{r, e} }()
+	result := make(chan response)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		r, err := web.Client().Get(web.URL + firstPath)
+		select {
+		case result <- response{r, err}:
+		case <-done:
+			if r != nil {
+				_ = r.Body.Close()
+			}
+		}
+	}()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
@@ -488,8 +520,8 @@ func TestDirectStageConcurrentVerificationBudget(t *testing.T) {
 		t.Fatal(first.err)
 	}
 	assertRepositoryStagingResponse(t, s, first.res, body, "MISS", "ADMITTED")
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, secondPath), body, "MISS", "ADMITTED")
-	assertRepositoryStagingResponse(t, s, stageGET(t, web, secondPath), body, "HIT", "")
+	assertStageGET(t, s, web, secondPath, body, "MISS", "ADMITTED")
+	assertStageGET(t, s, web, secondPath, body, "HIT", "")
 	if firstCalls.Load() != 1 || secondCalls.Load() != 2 {
 		t.Fatalf("mirror requests by-hash=%d ordinary=%d", firstCalls.Load(), secondCalls.Load())
 	}

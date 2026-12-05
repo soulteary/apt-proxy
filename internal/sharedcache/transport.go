@@ -18,11 +18,11 @@ import (
 const StageByHash httpcache.StageKind = "shared-byhash"
 
 type verifiedTransport struct {
-	next        http.RoundTripper
-	policy      *Policy
-	tempDir     string
-	budget      httpcache.StagingBudget
-	directStage bool
+	next    http.RoundTripper
+	policy  *Policy
+	tempDir string
+	budget  httpcache.StagingBudget
+	stages  *DirectStages
 }
 
 func (p *Policy) WrapTransport(next http.RoundTripper, tempDir string) http.RoundTripper {
@@ -32,20 +32,16 @@ func (p *Policy) WrapTransport(next http.RoundTripper, tempDir string) http.Roun
 // WrapTransportWithBudget charges the verified by-hash temporary copy until
 // its response body closes, including time spent waiting for cache publication.
 func (p *Policy) WrapTransportWithBudget(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget) http.RoundTripper {
-	return p.wrapTransport(next, tempDir, budget, false)
+	return p.WrapTransportWithDirectStage(next, tempDir, budget, nil)
 }
 
 // WrapTransportWithDirectStage enables reuse of verified files when the
 // handler and transport share this budget and spool directory.
-func (p *Policy) WrapTransportWithDirectStage(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget) http.RoundTripper {
-	return p.wrapTransport(next, tempDir, budget, true)
-}
-
-func (p *Policy) wrapTransport(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget, direct bool) http.RoundTripper {
+func (p *Policy) WrapTransportWithDirectStage(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget, stages *DirectStages) http.RoundTripper {
 	if p == nil {
 		return next
 	}
-	return &verifiedTransport{next: next, policy: p, tempDir: tempDir, budget: budget, directStage: direct}
+	return &verifiedTransport{next: next, policy: p, tempDir: tempDir, budget: budget, stages: stages}
 }
 
 type verifiedBody struct {
@@ -89,8 +85,8 @@ func (w *chargedWriter) Write(p []byte) (int, error) {
 
 // NewVerificationStage requests a publishable file only for a single complete
 // GET representation. The cache handler supplies its capability on cold misses.
-func NewVerificationStage(req *http.Request, res *http.Response, dir string, kind httpcache.StageKind, enabled bool) (*httpcache.DirectStage, error) {
-	if !enabled || req.Method != http.MethodGet || res.StatusCode != http.StatusOK ||
+func (s *DirectStages) NewVerificationStage(req *http.Request, res *http.Response, dir string, kind httpcache.StageKind) (*httpcache.DirectStage, error) {
+	if s == nil || req.Method != http.MethodGet || res.StatusCode != http.StatusOK ||
 		len(res.Header.Values("Vary")) != 0 || res.Header.Get("Content-Range") != "" {
 		return nil, httpcache.ErrDirectStageUnavailable
 	}
@@ -157,10 +153,10 @@ func (t *verifiedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if res.ContentLength > limit || (res.Header.Get("Content-Encoding") != "" && res.Header.Get("Content-Encoding") != "identity") {
 		return fail(fmt.Errorf("shared by-hash representation exceeds limits or changes encoding"))
 	}
-	stage, err := NewVerificationStage(req, res, t.tempDir, StageByHash, t.directStage)
+	stage, err := t.stages.NewVerificationStage(req, res, t.tempDir, StageByHash)
 	if err == nil {
 		defer func() { _ = stage.Close() }()
-		n, err := io.Copy(stage, io.LimitReader(res.Body, limit+1))
+		n, err := t.stages.Copy(stage, io.LimitReader(res.Body, limit+1))
 		var body *httpcache.SealedBody
 		if err == nil {
 			body, err = stage.Seal()
@@ -203,7 +199,7 @@ func (t *verifiedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return fail(err)
 	}
 	b := &verifiedBody{File: f, lease: lease}
-	if err = os.Remove(f.Name()); err != nil {
+	if err = os.Remove(f.Name()); err != nil { // #nosec G703 -- unlink the file just created by os.CreateTemp.
 		_ = b.Close()
 		return fail(err)
 	}

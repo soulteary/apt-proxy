@@ -1,12 +1,13 @@
-package proxy
+package sharedcache
 
 import "testing"
 
 func TestDirectTransferBufferLimit(t *testing.T) {
-	if directTransferBuffers(false) != nil {
+	var off *DirectStages
+	if off.BufferPool() != nil {
 		t.Fatal("disabled option installed a buffer pool")
 	}
-	pool := directTransferBuffers(true)
+	pool := NewDirectStages().BufferPool()
 	held := make([][]byte, directTransferSlots)
 	for i := range held {
 		held[i] = pool.Get()

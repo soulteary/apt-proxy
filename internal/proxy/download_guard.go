@@ -92,13 +92,13 @@ func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // signal observable before any partial object can be cached.
 type completeUnknownBodyTransport struct {
 	http.RoundTripper
-	tempDir     string
-	maxBytes    int64
-	timeout     time.Duration
-	budget      *spoolBudget
-	resources   *resource.Manager
-	directStage bool
-	initOnce    sync.Once
+	tempDir   string
+	maxBytes  int64
+	timeout   time.Duration
+	budget    *spoolBudget
+	resources *resource.Manager
+	stages    *sharedcache.DirectStages
+	initOnce  sync.Once
 }
 
 func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -170,7 +170,7 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 		return res, nil
 	}
 	defer cancel()
-	stage, err := sharedcache.NewVerificationStage(downloadReq, res, t.tempDir, resource.StageUnknownSpool, t.directStage)
+	stage, err := t.stages.NewVerificationStage(downloadReq, res, t.tempDir, resource.StageUnknownSpool)
 	var size int64
 	switch {
 	case err == nil:
@@ -206,7 +206,7 @@ func (t *completeUnknownBodyTransport) spoolDirect(ctx context.Context, res *htt
 	// The stage charges the global file budget. This writer also enforces
 	// the existing per-download and aggregate unknown-length spool limits.
 	writer := &budgetWriter{writer: stage, budget: t.budget, max: t.maxBytes}
-	size, err := io.Copy(writer, res.Body)
+	size, err := t.stages.Copy(writer, res.Body)
 	var body *httpcache.SealedBody
 	if err == nil {
 		// Closing the upstream body cancels its download context.
@@ -239,7 +239,7 @@ func (t *completeUnknownBodyTransport) spoolAnonymous(ctx context.Context, res *
 	// Remove the name before writing any body bytes, so process exit (including
 	// SIGKILL) reclaims the spool without depending on application cleanup. Do not
 	// sweep a shared directory: another proxy may have an active download there.
-	if err := os.Remove(path); err != nil {
+	if err := os.Remove(path); err != nil { // #nosec G703 -- unlink the file just created by os.CreateTemp.
 		_ = file.Close()
 		_ = res.Body.Close()
 		return 0, fmt.Errorf("unlink unknown-length download: %w", err)
