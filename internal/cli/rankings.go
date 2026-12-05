@@ -16,12 +16,13 @@ import (
 	"time"
 
 	"github.com/soulteary/apt-proxy/internal/api"
+	"github.com/soulteary/apt-proxy/internal/config"
 	apperrors "github.com/soulteary/apt-proxy/internal/errors"
 	"github.com/soulteary/apt-proxy/internal/rankings"
 	"github.com/soulteary/apt-proxy/internal/traffic"
 )
 
-func (s *Server) initRankings(trusted []netip.Prefix, policy string) *traffic.RankingObserver {
+func (s *Server) initRankings(trusted []netip.Prefix, policy config.RankingPolicy) *traffic.RankingObserver {
 	cfg := s.config
 	opts := cfg.Statistics.Rankings
 	enabled := s.authMiddleware.IsEnabled() && cfg.Statistics.Mode != "off"
@@ -34,7 +35,7 @@ func (s *Server) initRankings(trusted []netip.Prefix, policy string) *traffic.Ra
 	if cfg.Statistics.Mode == "memory" {
 		s.rankings, err = rankings.OpenMemory(packages, clients, dir)
 	} else {
-		s.rankings, err = rankings.Open(packages, clients, dir, policy)
+		s.rankings, err = rankings.Open(packages, clients, dir, policy.Canonical, policy.Legacy)
 	}
 	if err != nil {
 		s.log.Warn().Err(err).Msg("ranking history storage is unavailable")

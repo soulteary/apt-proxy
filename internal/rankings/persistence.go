@@ -11,7 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +36,7 @@ type dormantPackageHour struct {
 type diskStore struct {
 	retained   []dormantPackageHour // disk package hours retained across a switch to memory
 	dir        string
+	folder     *rankingDir
 	lock       *os.File
 	key        [32]byte
 	epoch      [16]byte
@@ -49,8 +50,10 @@ type diskStore struct {
 
 // Open uses dir exclusively or returns an independent memory-only store and
 // the initialization error. An empty directory selects memory explicitly.
-func Open(packages, clients bool, dir, clientPolicy string) (*Store, error) {
-	return openStore(packages, clients, dir, clientPolicy, time.Now)
+// Equivalent policies are older encodings of the same effective trust ranges;
+// a matching key file can be upgraded without discarding its client history.
+func Open(packages, clients bool, dir, clientPolicy string, equivalentPolicies ...string) (*Store, error) {
+	return openStore(packages, clients, dir, clientPolicy, time.Now, equivalentPolicies...)
 }
 
 // OpenMemory clears any previous disk client identity before starting a RAM-only
@@ -62,11 +65,11 @@ func OpenMemory(packages, clients bool, previousDir string) (*Store, error) {
 
 func openMemory(packages, clients bool, dir string, now func() time.Time) (*Store, error) {
 	var retained []dormantPackageHour
-	err := withExistingDisk(dir, func() error {
-		if err := removeHistory(dir, !packages); err != nil || !packages {
+	err := withExistingDisk(dir, now, func(folder *rankingDir) error {
+		if err := folder.removeHistory(!packages); err != nil || !packages {
 			return err
 		}
-		files, err := os.ReadDir(dir)
+		files, err := folder.entries()
 		if err != nil {
 			return err
 		}
@@ -78,16 +81,16 @@ func openMemory(packages, clients bool, dir string, now func() time.Time) (*Stor
 				continue
 			}
 			if !bad && at >= minimum {
-				info, err := f.Info()
+				info, err := folder.root.Lstat(f.Name())
 				if err != nil {
 					return err
 				}
 				retained = append(retained, dormantPackageHour{at, info})
-			} else if err := os.Remove(filepath.Join(dir, f.Name())); err != nil {
+			} else if err := folder.root.Remove(f.Name()); err != nil {
 				return err
 			}
 		}
-		return syncDirectory(dir)
+		return folder.file.Sync()
 	})
 	s, _ := memoryStore(packages, clients, now, err)
 	if err == nil && len(retained) != 0 {
@@ -110,7 +113,7 @@ func memoryStore(packages, clients bool, now func() time.Time, cause error) (*St
 	return s, cause
 }
 
-func openStore(packages, clients bool, dir, policy string, now func() time.Time) (*Store, error) {
+func openStore(packages, clients bool, dir, policy string, now func() time.Time, equivalentPolicies ...string) (*Store, error) {
 	if dir == "" {
 		return memoryStore(packages, clients, now, nil)
 	}
@@ -121,23 +124,25 @@ func openStore(packages, clients bool, dir, policy string, now func() time.Time)
 	} else if err := os.MkdirAll(dir, 0700); err != nil {
 		return memoryStore(packages, clients, now, err)
 	}
-	lock, err := acquireDisk(dir)
+	folder, lock, err := acquireDisk(dir, now)
 	if err != nil {
 		return memoryStore(packages, clients, now, err)
 	}
-	d := &diskStore{dir: dir, lock: lock}
+	d := &diskStore{dir: dir, folder: folder, lock: lock}
 	// Take the start timestamp after acquiring ownership, so the departing
 	// writer can finish its final checkpoint before rollback is evaluated.
 	s := newStore(packages, clients, now)
 	s.disk = d
 	d.since = s.active
-	err = d.initialize(s, clients, policy)
+	err = d.initialize(s, clients, policy, equivalentPolicies)
 	if err != nil {
 		_ = lock.Close()
+		_ = folder.close()
 		return memoryStore(packages, clients, now, err)
 	}
 	if !packages && !clients {
 		_ = lock.Close()
+		_ = folder.close()
 		return memoryStore(packages, clients, now, nil)
 	}
 	d.stop, d.done = make(chan struct{}), make(chan struct{})
@@ -164,22 +169,40 @@ func openStore(packages, clients bool, dir, policy string, now func() time.Time)
 	return s, nil
 }
 
-func privateDirectory(dir string) error {
-	info, err := os.Lstat(dir)
+func acquireDisk(dir string, now func() time.Time) (*rankingDir, *os.File, error) {
+	folder, err := openRankingDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	lock, err := folder.openPrivateFile(lockFile, true)
+	if err != nil {
+		_ = folder.close()
+		return nil, nil, err
+	}
+	if err := folder.recoverPending(now()); err != nil {
+		_ = lock.Close()
+		_ = folder.close()
+		return nil, nil, err
+	}
+	return folder, lock, nil
+}
+
+func (d *diskStore) checkOwnership() error {
+	if err := d.folder.checkPath(); err != nil {
+		return err
+	}
+	held, err := d.lock.Stat()
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("ranking history requires a private directory")
+	current, err := d.folder.root.Lstat(lockFile)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(held, current) {
+		return errors.New("ranking lock was replaced")
 	}
 	return nil
-}
-
-func acquireDisk(dir string) (*os.File, error) {
-	if err := privateDirectory(dir); err != nil {
-		return nil, err
-	}
-	return openPrivateFile(filepath.Join(dir, lockFile), true)
 }
 
 func (s *Store) ClientKey() (key [32]byte) {
@@ -217,7 +240,7 @@ func (s *Store) Close() error {
 	d.once.Do(func() {
 		close(d.stop)
 		<-d.done
-		d.closeErr = errors.Join(s.checkpoint(), d.lock.Close())
+		d.closeErr = errors.Join(s.checkpoint(), d.lock.Close(), d.folder.close())
 	})
 	return d.closeErr
 }
@@ -241,8 +264,8 @@ func parseHour(name string) (Kind, int64, bool) {
 	return "", 0, false
 }
 
-func readPrivate(dir, name string, limit int64) ([]byte, error) {
-	f, err := openPrivateFile(filepath.Join(dir, name), false)
+func (folder *rankingDir) readPrivate(name string, limit int64) ([]byte, error) {
+	f, err := folder.openPrivateFile(name, false)
 	if err != nil {
 		return nil, err
 	}
@@ -250,18 +273,18 @@ func readPrivate(dir, name string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, limit+1))
 }
 
-func (d *diskStore) initialize(s *Store, clients bool, policy string) error {
+func (d *diskStore) initialize(s *Store, clients bool, policy string, equivalentPolicies []string) error {
 	if err := d.prune(s, s.active); err != nil {
 		return err
 	}
 	if clients {
-		if err := d.loadClientKey(policy); err != nil {
+		if err := d.loadClientKey(policy, equivalentPolicies); err != nil {
 			return err
 		}
-	} else if err := removeHistory(d.dir, false); err != nil {
+	} else if err := d.folder.removeHistory(false); err != nil {
 		return err
 	}
-	files, err := os.ReadDir(d.dir)
+	files, err := d.folder.entries()
 	if err != nil {
 		return err
 	}
@@ -270,7 +293,7 @@ func (d *diskStore) initialize(s *Store, clients bool, policy string) error {
 		if !ok {
 			continue
 		}
-		data, err := readPrivate(d.dir, f.Name(), maxShardBytes)
+		data, err := d.folder.readPrivate(f.Name(), maxShardBytes)
 		if err != nil {
 			return err
 		}
@@ -285,7 +308,7 @@ func (d *diskStore) initialize(s *Store, clients bool, policy string) error {
 		if err != nil {
 			// Discard the damaged hour. Its missing coverage remains visible;
 			// a corrupt file must not consume the live retention budget.
-			if err := os.Remove(filepath.Join(d.dir, f.Name())); err != nil {
+			if err := d.folder.root.Remove(f.Name()); err != nil {
 				return err
 			}
 			continue
@@ -299,7 +322,7 @@ func (d *diskStore) initialize(s *Store, clients bool, policy string) error {
 }
 
 func (d *diskStore) prune(s *Store, current int64) error {
-	entries, err := os.ReadDir(d.dir)
+	entries, err := d.folder.entries()
 	if err != nil {
 		return err
 	}
@@ -319,7 +342,7 @@ func (d *diskStore) prune(s *Store, current int64) error {
 			if f.IsDir() {
 				return fmt.Errorf("unexpected directory %s", name)
 			}
-			if err := os.Remove(filepath.Join(d.dir, name)); err != nil {
+			if err := d.folder.root.Remove(name); err != nil {
 				return err
 			}
 		}
@@ -327,14 +350,14 @@ func (d *diskStore) prune(s *Store, current int64) error {
 	return nil
 }
 
-func directoryBytes(dir string) (int64, error) {
-	entries, err := os.ReadDir(dir)
+func (folder *rankingDir) bytes() (int64, error) {
+	entries, err := folder.entries()
 	if err != nil {
 		return 0, err
 	}
 	var total int64
 	for _, f := range entries {
-		info, err := f.Info()
+		info, err := folder.root.Lstat(f.Name())
 		if err != nil {
 			return 0, err
 		}
@@ -346,27 +369,36 @@ func directoryBytes(dir string) (int64, error) {
 	return total, nil
 }
 
+func (folder *rankingDir) targetSize(name string) (int64, error) {
+	info, err := folder.root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("ranking target must be a regular file")
+	}
+	return info.Size(), nil
+}
+
 // The old file and complete temporary replacement coexist until rename. The
 // caller holds the instance lock and deducts the temporary bytes before write.
-func writePrivate(dir, name string, data []byte, used *int64) error {
+func (folder *rankingDir) writePrivate(name string, data []byte, used *int64) error {
 	if int64(len(data)) > diskLimit-*used {
 		return errors.New("ranking history disk limit reached")
 	}
-	target := filepath.Join(dir, name)
-	var previous int64
-	if info, err := os.Lstat(target); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("ranking target must be a regular file")
-		}
-		previous = info.Size()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, tempPrefix)
+	previous, err := folder.targetSize(name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
+	tempName := tempPrefix + rand.Text()
+	tmp, err := folder.root.OpenFile(tempName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folder.root.Remove(tempName) }()
 	if _, err = tmp.Write(data); err == nil {
 		err = tmp.Sync()
 	}
@@ -374,7 +406,7 @@ func writePrivate(dir, name string, data []byte, used *int64) error {
 	if err = errors.Join(err, closeErr); err != nil {
 		return err
 	}
-	if err = os.Rename(tmp.Name(), target); err != nil {
+	if err = folder.root.Rename(tempName, name); err != nil {
 		return err
 	}
 	*used += int64(len(data)) - previous
@@ -395,37 +427,27 @@ func (s *Store) checkpoint() error {
 
 func (s *Store) writeCheckpoint() error {
 	d := s.disk
-	s.mu.Lock()
-	s.advance()
-	current := s.active
-	s.mu.Unlock()
+	if err := d.checkOwnership(); err != nil {
+		return err
+	}
+	snapshots, saved := s.snapshotHours(d.since)
+	if d.failed.Load() {
+		if err := d.folder.recoverPending(saved); err != nil {
+			return err
+		}
+	}
+	current := saved.Truncate(time.Hour).Unix()
 	if err := d.prune(s, current); err != nil {
 		return err
 	}
-	used, err := directoryBytes(d.dir)
+	used, err := d.folder.bytes()
 	if err != nil {
 		return err
 	}
-	for _, kind := range []Kind{Packages, Clients} {
-		if !s.Enabled(kind) {
-			continue
-		}
-		hours, saved := s.snapshotHours(kind, d.since)
-		var epoch [16]byte
-		if kind == Clients {
-			epoch = d.epoch
-		}
-		for _, h := range hours {
-			data, err := encodeHour(kind, h, saved, epoch)
-			if err != nil {
-				return err
-			}
-			if err = writePrivate(d.dir, hourName(kind, h.At), data, &used); err != nil {
-				return err
-			}
-		}
+	if err := d.writeHours(snapshots, saved, &used); err != nil {
+		return err
 	}
-	if err = syncDirectory(d.dir); err != nil {
+	if err = d.folder.file.Sync(); err != nil {
 		return err
 	}
 	d.since = current
@@ -450,10 +472,12 @@ func parseClientKey(b []byte) (key [32]byte, policy [32]byte, err error) {
 // running. It never acquires ownership or creates a key for an offline lookup.
 func ReadClientKey(dir string) ([32]byte, error) {
 	var zero [32]byte
-	if err := privateDirectory(dir); err != nil {
+	folder, err := openRankingDir(dir)
+	if err != nil {
 		return zero, err
 	}
-	b, err := readPrivate(dir, clientKeyFile, 68)
+	defer func() { _ = folder.close() }()
+	b, err := folder.readPrivate(clientKeyFile, 68)
 	if err != nil {
 		return zero, err
 	}
@@ -461,9 +485,9 @@ func ReadClientKey(dir string) ([32]byte, error) {
 	return key, err
 }
 
-func (d *diskStore) loadClientKey(policy string) error {
+func (d *diskStore) loadClientKey(policy string, equivalentPolicies []string) error {
 	want := sha256.Sum256([]byte(policy))
-	b, err := readPrivate(d.dir, clientKeyFile, 68)
+	b, err := d.folder.readPrivate(clientKeyFile, 68)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -472,33 +496,37 @@ func (d *diskStore) loadClientKey(policy string) error {
 		return parseErr
 	}
 	if parseErr != nil || previous != want {
-		// Remove all records under the old identity before publishing a new
-		// key. An interrupted rotation is repeated on the next startup.
-		if err := removeHistory(d.dir, false); err != nil {
-			return err
+		matchesLegacy := parseErr == nil && slices.ContainsFunc(equivalentPolicies, func(old string) bool {
+			return old != "" && sha256.Sum256([]byte(old)) == previous
+		})
+		if !matchesLegacy {
+			// Remove the old epoch before publishing a replacement identity.
+			if err := d.folder.removeHistory(false); err != nil {
+				return err
+			}
+			_, _ = rand.Read(key[:])
 		}
-		_, _ = rand.Read(key[:])
+		// An equivalent legacy encoding only needs a new policy digest.
 		data := append([]byte(keyMagic), key[:]...)
 		data = append(data, want[:]...)
-		used, err := directoryBytes(d.dir)
+		used, err := d.folder.bytes()
 		if err != nil {
 			return err
 		}
-		if err := writePrivate(d.dir, clientKeyFile, data, &used); err != nil {
+		if err := d.folder.writePrivate(clientKeyFile, data, &used); err != nil {
 			return err
 		}
-		if err := syncDirectory(d.dir); err != nil {
+		if err := d.folder.file.Sync(); err != nil {
 			return err
 		}
 	}
 	d.key = key
-	fingerprint := sha256.Sum256(key[:])
-	copy(d.epoch[:], fingerprint[:16])
+	d.epoch = keyEpoch(key)
 	return nil
 }
 
-func removeHistory(dir string, includePackages bool) error {
-	files, err := os.ReadDir(dir)
+func (folder *rankingDir) removeHistory(includePackages bool) error {
+	files, err := folder.entries()
 	if err != nil {
 		return err
 	}
@@ -513,13 +541,13 @@ func removeHistory(dir string, includePackages bool) error {
 		if f.IsDir() {
 			return errors.New("unexpected directory in ranking client history")
 		}
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+		if err := folder.root.Remove(name); err != nil {
 			return err
 		}
 		changed = true
 	}
 	if changed {
-		return syncDirectory(dir)
+		return folder.file.Sync()
 	}
 	return nil
 }
@@ -527,22 +555,22 @@ func removeHistory(dir string, includePackages bool) error {
 // ClearClients is an offline operation. Package hours survive the reset;
 // a subsequent client-enabled process creates its own new identity epoch.
 func ClearClients(dir string) error {
-	return withExistingDisk(dir, func() error { return removeHistory(dir, false) })
+	return withExistingDisk(dir, time.Now, func(folder *rankingDir) error { return folder.removeHistory(false) })
 }
 
-func withExistingDisk(dir string, task func() error) error {
+func withExistingDisk(dir string, now func() time.Time, task func(*rankingDir) error) error {
 	if dir == "" {
 		return nil
 	}
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	lock, err := acquireDisk(dir)
+	folder, lock, err := acquireDisk(dir, now)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = lock.Close() }()
-	return task()
+	defer func() { _ = lock.Close(); _ = folder.close() }()
+	return task(folder)
 }
 
 // Memory mode never checkpoints. It may retain existing package files until
@@ -559,10 +587,10 @@ func (s *Store) pruneDormantPackages(now time.Time) {
 	if n == 0 {
 		return
 	}
-	err := withExistingDisk(d.dir, func() error {
+	err := withExistingDisk(d.dir, func() time.Time { return now }, func(folder *rankingDir) error {
 		for _, h := range d.retained[:n] {
-			name := filepath.Join(d.dir, hourName(Packages, h.at))
-			current, err := os.Lstat(name)
+			name := hourName(Packages, h.at)
+			current, err := folder.root.Lstat(name)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
@@ -573,11 +601,11 @@ func (s *Store) pruneDormantPackages(now time.Time) {
 			if !os.SameFile(current, h.file) {
 				continue
 			}
-			if err = os.Remove(name); err != nil {
+			if err = folder.root.Remove(name); err != nil {
 				return err
 			}
 		}
-		return syncDirectory(d.dir)
+		return folder.file.Sync()
 	})
 	if err == nil {
 		d.retained = d.retained[n:]

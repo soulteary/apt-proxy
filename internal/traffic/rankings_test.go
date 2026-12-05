@@ -113,8 +113,13 @@ type rankEvent struct {
 }
 type rankEvents []rankEvent
 
-func (s *rankEvents) Add(kind rankings.Kind, key string, n uint64) {
-	*s = append(*s, rankEvent{kind, key, n})
+func (s *rankEvents) RecordDownload(client, pkg rankings.Attribution, n uint64) {
+	if client.Eligible {
+		*s = append(*s, rankEvent{rankings.Clients, client.Key, n})
+	}
+	if pkg.Eligible {
+		*s = append(*s, rankEvent{rankings.Packages, pkg.Key, n})
+	}
 }
 
 func TestRankingResponseEligibility(t *testing.T) {

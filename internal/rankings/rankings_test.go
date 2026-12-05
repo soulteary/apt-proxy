@@ -95,7 +95,8 @@ func TestWeightedSummaryAgainstExactCounts(t *testing.T) {
 		}
 	}
 	c.set(6 * time.Hour)
-	hours, _ := s.snapshotHours(Packages, epoch.Unix())
+	snapshots, _ := s.snapshotHours(epoch.Unix())
+	hours := snapshots[Packages]
 	for index, m := range []Metric{Requests, Bytes} {
 		r := s.Report(Packages, m, 24*time.Hour, MaxLimit)
 		if !r.Approximate || r.ErrorBound == 0 || r.ErrorBound > total[index]/(capacity+1) {
@@ -162,7 +163,8 @@ func TestRestoreOpenHourAndIndependentClientCoverage(t *testing.T) {
 	s := newStore(true, true, c.now)
 	s.Add(Packages, "debian/deb", 3)
 	c.set(20 * time.Minute)
-	h, at := s.snapshotHours(Packages, epoch.Unix())
+	snapshots, at := s.snapshotHours(epoch.Unix())
+	h := snapshots[Packages]
 	if len(h) != 1 || h[0].Covered != 10*time.Minute || !at.Equal(c.now()) {
 		t.Fatal(h, at)
 	}
@@ -231,7 +233,8 @@ func TestMillionDistinctKeysStayBounded(t *testing.T) {
 		}
 		s.Add(Packages, strconv.Itoa(i), uint64(i%7))
 	}
-	hours, _ := s.snapshotHours(Packages, 0)
+	snapshots, _ := s.snapshotHours(0)
+	hours := snapshots[Packages]
 	if len(hours) != 721 {
 		t.Fatal(len(hours))
 	}

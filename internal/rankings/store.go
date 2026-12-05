@@ -74,13 +74,43 @@ func validKey(kind Kind, key string) bool {
 	return true
 }
 
+// Attribution distinguishes an ineligible request from one whose key could
+// not be determined. Only the latter contributes to unattributed requests.
+type Attribution struct {
+	Key      string
+	Eligible bool
+}
+
 func (s *Store) Add(kind Kind, key string, n uint64) {
-	if !s.Enabled(kind) {
+	a := Attribution{Key: key, Eligible: true}
+	switch kind {
+	case Clients:
+		s.RecordDownload(a, Attribution{}, n)
+	case Packages:
+		s.RecordDownload(Attribution{}, a, n)
+	}
+}
+
+// RecordDownload places all eligible counts for one completed response in
+// the same hour. Each ranking retains its own summary independently.
+func (s *Store) RecordDownload(client, pkg Attribution, n uint64) {
+	countClient := client.Eligible && s.Enabled(Clients)
+	countPackage := pkg.Eligible && s.Enabled(Packages)
+	if !countClient && !countPackage {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.advance()
+	if countClient {
+		s.addLocked(Clients, client.Key, n)
+	}
+	if countPackage {
+		s.addLocked(Packages, pkg.Key, n)
+	}
+}
+
+func (s *Store) addLocked(kind Kind, key string, n uint64) {
 	h := &s.series[kind].live
 	if !validKey(kind, key) {
 		h.unattributed = plus(h.unattributed, 1)
@@ -135,26 +165,28 @@ func (s *Store) invalidate() {
 	clear(s.cache)
 }
 
-func (s *Store) snapshotHours(k Kind, since int64) ([]hourSnapshot, time.Time) {
+// snapshotHours freezes both boards at one cutoff. Disk I/O can then use the
+// immutable slices after releasing the same lock that records a download.
+func (s *Store) snapshotHours(since int64) (map[Kind][]hourSnapshot, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.advance()
-	v := s.series[k]
-	if v == nil || !v.enabled {
-		return nil, s.clock
-	}
+	snapshots := make(map[Kind][]hourSnapshot, 2)
 	first := max(since, s.active-int64(retention/time.Second))
-	first -= first % hourSeconds
-	var hours []hourSnapshot
-	for at := first; at < s.active; at += hourSeconds {
-		if h, ok := v.sealed[at]; ok && at >= since {
-			hours = append(hours, h)
+	for kind, v := range s.series {
+		if !v.enabled {
+			continue
+		}
+		for at := first; at < s.active; at += hourSeconds {
+			if h, ok := v.sealed[at]; ok {
+				snapshots[kind] = append(snapshots[kind], h)
+			}
+		}
+		if s.active >= since {
+			snapshots[kind] = append(snapshots[kind], v.snapshot(s.active, s.clock))
 		}
 	}
-	if s.active >= since {
-		hours = append(hours, v.snapshot(s.active, s.clock))
-	}
-	return hours, s.clock
+	return snapshots, s.clock
 }
 
 func (s *Store) restoreHours(k Kind, hours []hourSnapshot) {

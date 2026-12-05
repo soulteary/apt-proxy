@@ -76,7 +76,7 @@ func TestRankingConfigPrecedenceAndTrustPolicy(t *testing.T) {
 		t.Fatal(cfg.Statistics)
 	}
 	p, policy, err := cfg.RankingSources()
-	if err != nil || len(p) != 2 || policy != "trusted_proxy,192.0.2.0/24,2001:db8::/32" {
+	if err != nil || len(p) != 2 || policy.Canonical != "trusted_proxy,192.0.2.0/24,2001:db8::/32" {
 		t.Fatalf("policy=%q, err=%v", policy, err)
 	}
 	t.Setenv(EnvRankingPackages, "false")
@@ -85,7 +85,7 @@ func TestRankingConfigPrecedenceAndTrustPolicy(t *testing.T) {
 	os.Args = append(os.Args, "--ranking-clients=true")
 	cfg = load()
 	p, policy, err = cfg.RankingSources()
-	if cfg.Statistics.Rankings.Packages || !cfg.Statistics.Rankings.Clients || policy != "peer" || len(p) != 0 || err != nil {
+	if cfg.Statistics.Rankings.Packages || !cfg.Statistics.Rankings.Clients || policy.Canonical != "peer" || len(p) != 0 || err != nil {
 		t.Fatal(cfg.Statistics, policy, err)
 	}
 	for _, tc := range []struct {

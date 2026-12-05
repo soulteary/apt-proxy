@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -158,7 +159,7 @@ func TestRankingQuotaIncludesAtomicReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	used, err := directoryBytes(dir)
+	used, err := s.disk.folder.bytes()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +305,7 @@ func TestRankingCrashLosesOnlyUncheckpointedUpdates(t *testing.T) {
 	// Release the process's OS resources without executing its final checkpoint.
 	close(s.disk.stop)
 	<-s.disk.done
-	if err := s.disk.lock.Close(); err != nil {
+	if err := errors.Join(s.disk.lock.Close(), s.disk.folder.close()); err != nil {
 		t.Fatal(err)
 	}
 	c.set(epochStart.Add(15 * time.Minute))
@@ -701,8 +702,11 @@ func TestRankingCheckpointsOnUTCMinute(t *testing.T) {
 	})
 }
 
-func TestSyncDirectoryRequiresDirectoryDescriptor(t *testing.T) {
+func TestOpenRankingDirRequiresDirectoryDescriptor(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "file")
 	if err := os.WriteFile(file, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -712,11 +716,121 @@ func TestSyncDirectoryRequiresDirectoryDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{file, link} {
-		if err := syncDirectory(path); err == nil {
+		if d, err := openRankingDir(path); err == nil {
+			_ = d.close()
 			t.Errorf("accepted %s", path)
 		}
 	}
-	if err := syncDirectory(dir); err != nil {
+	if d, err := openRankingDir(dir); err != nil {
 		t.Fatal(err)
+	} else {
+		_ = d.close()
+	}
+}
+
+// A checkpoint beginning just before UTC rollover must publish a single
+// cut of the counters even if disk I/O runs into the following hour.
+func TestRankingCheckpointUsesOneCutForBothBoards(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rankings")
+	var c diskClock
+	c.set(epochStart)
+	s := openDiskTest(t, &c, dir, "peer", true, true)
+	s.Add(Clients, clientFixture, 5)
+	s.Add(Packages, "repo/test", 5)
+	cutoff := epochStart.Add(time.Hour - time.Nanosecond)
+	var samples int
+	s.mu.Lock()
+	s.now = func() time.Time {
+		samples++
+		if samples == 1 {
+			return cutoff
+		}
+		return cutoff.Add(time.Nanosecond)
+	}
+	s.mu.Unlock()
+	if err := s.checkpoint(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []Kind{Packages, Clients} {
+		var epoch [16]byte
+		if kind == Clients {
+			epoch = s.disk.epoch
+		}
+		b, err := os.ReadFile(filepath.Join(dir, hourName(kind, epochStart.Unix())))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, saved, err := decodeHour(b, kind, epochStart.Unix(), epoch)
+		if err != nil || !saved.Equal(cutoff) || h.Covered != time.Hour-time.Nanosecond || h.Bytes.Total != 5 {
+			t.Fatalf("%s: saved %s, coverage %v, bytes %d, error %v", kind, saved, h.Covered, h.Bytes.Total, err)
+		}
+	}
+}
+
+func TestCompressedHistorySurvivesRestartsAndMemoryMode(t *testing.T) {
+	var c diskClock
+	c.set(epochStart)
+	dir := filepath.Join(t.TempDir(), "rankings")
+	s := openDiskTest(t, &c, dir, "peer", true, true)
+	for hour := range 2 {
+		c.set(epochStart.Add(time.Duration(hour) * time.Hour))
+		for i := range capacity + 1 {
+			key := fmt.Sprintf("%032x", i+1)
+			s.Add(Clients, key, uint64(i+1))
+			s.Add(Packages, "repo/pkg"+key, uint64(i+1))
+		}
+		for range 4 {
+			s.Add(Clients, clientFixture, 1300)
+			s.Add(Packages, "repo/hot", 1300)
+		}
+	}
+	c.set(epochStart.Add(2 * time.Hour))
+	type reports [2][2]Report
+	read := func(s *Store) reports {
+		var out reports
+		for i, k := range []Kind{Packages, Clients} {
+			for j, m := range []Metric{Requests, Bytes} {
+				out[i][j] = s.Report(k, m, 24*time.Hour, 1)
+			}
+		}
+		return out
+	}
+	want := read(s)
+	for _, board := range want {
+		for _, r := range board {
+			if len(r.Rows) != 1 || r.ErrorBound == 0 || r.OmittedUpperBound == 0 || r.Coverage.CoveredSeconds != 7200 {
+				t.Fatal(r)
+			}
+		}
+	}
+	for range 2 {
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = openDiskTest(t, &c, dir, "peer", true, true)
+		if got := read(s); !reflect.DeepEqual(got, want) {
+			t.Fatal("counts, bounds or coverage changed after restart", got)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m, err := openMemory(true, true, dir, c.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Add(Packages, "repo/memory-only", 99999)
+	if err = m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openDiskTest(t, &c, dir, "peer", true, true)
+	got := read(s)
+	if !reflect.DeepEqual(got[0], want[0]) {
+		t.Fatal("durable package history changed", got[0])
+	}
+	for _, r := range got[1] {
+		if len(r.Rows) != 0 || r.Coverage.CoveredSeconds != 0 || r.ErrorBound != 0 {
+			t.Fatal("client history survived memory transition", r)
+		}
 	}
 }

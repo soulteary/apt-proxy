@@ -31,9 +31,18 @@ func newCollectedRankings() *collectedRankings {
 	return &collectedRankings{rows: map[rankings.Kind]map[string]rankingCounts{rankings.Packages: {}, rankings.Clients: {}}}
 }
 
-func (s *collectedRankings) Add(kind rankings.Kind, key string, n uint64) {
+func (s *collectedRankings) RecordDownload(client, pkg rankings.Attribution, n uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if client.Eligible {
+		s.add(rankings.Clients, client.Key, n)
+	}
+	if pkg.Eligible {
+		s.add(rankings.Packages, pkg.Key, n)
+	}
+}
+
+func (s *collectedRankings) add(kind rankings.Kind, key string, n uint64) {
 	row := s.rows[kind][key]
 	row.requests++
 	row.bytes += n

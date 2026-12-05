@@ -16,7 +16,7 @@ import (
 )
 
 type rankingRecorder interface {
-	Add(rankings.Kind, string, uint64)
+	RecordDownload(client, pkg rankings.Attribution, n uint64)
 }
 
 type RankingObserver struct {
@@ -41,15 +41,16 @@ func NewRankingObserver(store rankingRecorder, packages bool, key *[32]byte, tru
 }
 
 func (o *RankingObserver) record(r *http.Request, obs *observation, outcome Outcome, status int, n uint64) {
+	var client, pkg rankings.Attribution
 	if o.key != nil {
-		o.store.Add(rankings.Clients, ClientID(*o.key, clientAddress(r, o.trusted)), n)
+		client = rankings.Attribution{Key: ClientID(*o.key, clientAddress(r, o.trusted)), Eligible: true}
 	}
-	if !obs.packages || obs.group.Kind != "repository" || outcome != Hit || n == 0 ||
-		(status != http.StatusOK && status != http.StatusPartialContent) {
-		return
+	if obs.packages && obs.group.Kind == "repository" && outcome == Hit && n > 0 &&
+		(status == http.StatusOK || status == http.StatusPartialContent) {
+		pkg.Key, pkg.Eligible = rankedPackage(obs.group.ID, obs.packagePath)
 	}
-	if key, candidate := rankedPackage(obs.group.ID, obs.packagePath); candidate {
-		o.store.Add(rankings.Packages, key, n)
+	if client.Eligible || pkg.Eligible {
+		o.store.RecordDownload(client, pkg, n)
 	}
 }
 
