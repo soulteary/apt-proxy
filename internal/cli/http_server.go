@@ -207,6 +207,32 @@ func (s *Server) handleMirrorStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type responseHeaderKey struct{}
+type accessLogWriterKey struct{}
+
+// The logger records status and bytes but does not forward Flush. Body and
+// header writes still go through the logger when the downstream flushes.
+type flushableLogWriter struct {
+	http.ResponseWriter
+	client http.ResponseWriter
+}
+
+func (w flushableLogWriter) FlushError() error { return http.NewResponseController(w.client).Flush() }
+func (w flushableLogWriter) Flush()            { _ = w.FlushError() }
+
+func forwardLogFlush(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client, _ := r.Context().Value(accessLogWriterKey{}).(http.ResponseWriter)
+		if _, ok := client.(http.Flusher); ok {
+			switch w.(type) {
+			case http.Flusher, interface{ FlushError() error }, interface{ Unwrap() http.ResponseWriter }:
+				// The logging writer already forwards the capability.
+			default:
+				w = flushableLogWriter{ResponseWriter: w, client: client}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // accessLog writes one line per request. The cache outcome is read from the
 // response headers after the handler has finished.
@@ -231,9 +257,16 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		}
 		return fields
 	}
+	batch := s.resources.BatchesDiskProbes()
+	if batch {
+		next = forwardLogFlush(next)
+	}
 	logged := logger.Middleware(cfg)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), responseHeaderKey{}, w.Header())
+		if batch && r.Method == http.MethodGet {
+			ctx = context.WithValue(ctx, accessLogWriterKey{}, w)
+		}
 		logged.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

@@ -18,6 +18,7 @@ const (
 	DefaultTotalTempBytes     int64               = 4 << 30
 	DefaultMaxActiveDownloads                     = 32
 	DefaultMinFreeBytes       int64               = 128 << 20
+	MaxDiskProbeBatchBytes    int64               = 4 << 20
 	StageUnknownSpool         httpcache.StageKind = "unknown-spool"
 	StageS3Inline             httpcache.StageKind = "s3-inline"
 	StageS3Spill              httpcache.StageKind = "s3-spill"
@@ -32,18 +33,24 @@ type Config struct {
 	MaxObjectBytes, TotalTempBytes int64
 	MaxActiveDownloads             int
 	MinFreeBytes                   int64
+	DiskProbeBatchBytes            int64
+	// CacheStagingDir is the actual destination for native cache-body and header files.
+	// When unset these stages use DiskDirs, like the other disk-backed stages.
+	CacheStagingDir string
 	// DiskDirs includes all temporary/cache staging volumes. Paths may not yet
 	// exist at construction; admission examines the nearest existing ancestor.
 	DiskDirs []string
 }
 
 type Manager struct {
-	mu         sync.Mutex
-	cfg        Config
-	used, peak int64
-	active     int
-	kinds      map[httpcache.StageKind]int64
-	available  func(string) (int64, error)
+	mu             sync.Mutex
+	cfg            Config
+	used, peak     int64
+	active         int
+	waitingForBody int
+	kinds          map[httpcache.StageKind]int64
+	available      func(string) (int64, error)
+	disk           diskAdmission
 }
 
 type Stats struct {
@@ -56,6 +63,16 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.MaxObjectBytes <= 0 || cfg.TotalTempBytes <= 0 || cfg.MaxActiveDownloads <= 0 || cfg.MinFreeBytes < 0 {
 		return nil, errors.New("resource limits must be positive and headroom nonnegative")
 	}
+	if cfg.DiskProbeBatchBytes < 0 || cfg.DiskProbeBatchBytes > MaxDiskProbeBatchBytes {
+		return nil, errors.New("disk probe batch must be between 0 and 4096 KiB")
+	}
+	if cfg.CacheStagingDir != "" {
+		path, err := filepath.Abs(cfg.CacheStagingDir)
+		if err != nil {
+			return nil, err
+		}
+		cfg.CacheStagingDir = path
+	}
 	cfg.DiskDirs = append([]string(nil), cfg.DiskDirs...)
 	for i, dir := range cfg.DiskDirs {
 		p, err := filepath.Abs(dir)
@@ -67,7 +84,7 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.MinFreeBytes > 0 && len(cfg.DiskDirs) == 0 {
 		return nil, errors.New("disk headroom requires a staging directory")
 	}
-	return &Manager{cfg: cfg, kinds: make(map[httpcache.StageKind]int64), available: availableBytes}, nil
+	return &Manager{cfg: cfg, kinds: make(map[httpcache.StageKind]int64), available: availableBytes, disk: diskAdmission{probe: make(chan struct{}, 1)}}, nil
 }
 func (m *Manager) MaxObjectBytes() int64 { return m.cfg.MaxObjectBytes }
 func (m *Manager) Stats() Stats {
@@ -87,46 +104,64 @@ func (m *Manager) NewLease(ctx context.Context, kind httpcache.StageKind) (httpc
 }
 
 type Lease struct {
-	manager *Manager
-	ctx     context.Context
-	kind    httpcache.StageKind
-	held    int64
-	closed  bool
+	manager    *Manager
+	ctx        context.Context
+	kind       httpcache.StageKind
+	held       int64
+	closed     bool
+	firstProbe uint64
 }
 
 func (l *Lease) Reserve(n int64) error {
 	m := l.manager
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if err := l.check(n); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	// A shared probe counts for this file only if it starts after its first
+	// write attempt. The file may not yet exist when its lease is created.
+	firstWrite := n > 0 && l.needsDisk() && l.firstProbe == 0
+	if firstWrite {
+		l.firstProbe = m.disk.sequence + 1
+	}
+	minSequence := l.firstProbe
+	if m.active > 1 && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody {
+		// Concurrent spool writes can share a measurement that begins after they
+		// arrive. Later calls need a newer measurement while downloads overlap.
+		minSequence = m.disk.sequence + 1
+	}
+	if n == 0 || !l.needsDisk() || l.useCredit(n, minSequence) {
+		l.charge(n)
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
+	return l.reserveOnDisk(n, minSequence, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
+}
+
+// check and charge run with manager.mu held.
+func (l *Lease) check(n int64) error {
 	if err := l.ctx.Err(); err != nil {
 		return err
 	}
-	if l.closed || n < 0 || n > m.cfg.TotalTempBytes-m.used {
+	if l.closed || n < 0 || n > l.manager.cfg.TotalTempBytes-l.manager.used {
 		return fmt.Errorf("%w: temporary byte limit", ErrAdmission)
 	}
+	return nil
+}
+
+func (l *Lease) charge(n int64) {
 	if n == 0 {
-		return nil
+		return
 	}
-	if l.kind != StageS3Inline && m.cfg.MinFreeBytes > 0 {
-		for _, dir := range m.cfg.DiskDirs {
-			free, err := m.available(dir)
-			if err != nil {
-				return fmt.Errorf("%w: inspect staging disk: %w", ErrAdmission, err)
-			}
-			// Count held reservations conservatively as well as current available
-			// space, so concurrent reserves cannot all spend the same free bytes.
-			if free < m.cfg.MinFreeBytes || m.used > free-m.cfg.MinFreeBytes || n > free-m.cfg.MinFreeBytes-m.used {
-				return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
-			}
-		}
-	}
+	m := l.manager
 	m.used += n
 	l.held += n
 	m.kinds[l.kind] += n
 	if m.used > m.peak {
 		m.peak = m.used
 	}
-	return nil
 }
 func (l *Lease) Release(n int64) {
 	m := l.manager
@@ -134,6 +169,9 @@ func (l *Lease) Release(n int64) {
 	defer m.mu.Unlock()
 	if n < 0 || n > l.held {
 		panic("resource: invalid lease refund")
+	}
+	if n > 0 && m.cfg.DiskProbeBatchBytes > 0 && l.needsDisk() {
+		m.disk.invalidate()
 	}
 	l.held -= n
 	m.used -= n
@@ -150,6 +188,9 @@ func (l *Lease) Close() {
 		return
 	}
 	l.closed = true
+	if m.cfg.DiskProbeBatchBytes > 0 && l.needsDisk() {
+		m.disk.invalidate()
+	}
 	m.used -= l.held
 	m.kinds[l.kind] -= l.held
 	if m.kinds[l.kind] == 0 {
@@ -159,11 +200,26 @@ func (l *Lease) Close() {
 }
 
 type DownloadLease struct {
-	manager *Manager
-	once    sync.Once
+	manager   *Manager
+	once      sync.Once
+	firstBody *sync.Once
 }
 
 func (m *Manager) AcquireDownload(ctx context.Context) (*DownloadLease, error) {
+	return m.acquireDownload(ctx, false)
+}
+
+// AcquireRepositoryDownload also tracks the wait for the first mirror body
+// bytes when batched probes are enabled. Other download slots only count capacity.
+func (m *Manager) AcquireRepositoryDownload(ctx context.Context) (*DownloadLease, error) {
+	return m.acquireDownload(ctx, m.BatchesDiskProbes())
+}
+
+func (m *Manager) BatchesDiskProbes() bool {
+	return m != nil && m.cfg.DiskProbeBatchBytes > 0
+}
+
+func (m *Manager) acquireDownload(ctx context.Context, trackBody bool) (*DownloadLease, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -173,13 +229,58 @@ func (m *Manager) AcquireDownload(ctx context.Context) (*DownloadLease, error) {
 		return nil, fmt.Errorf("%w: active download limit", ErrAdmission)
 	}
 	m.active++
-	return &DownloadLease{manager: m}, nil
+	l := &DownloadLease{manager: m}
+	if trackBody {
+		l.firstBody = new(sync.Once)
+		m.waitingForBody++
+	}
+	return l, nil
 }
+
+// BeginClientBody tracks a staged response between accepting its headers and
+// flushing the first body bytes. Other writers can continue with direct disk
+// checks during this interval. Cancellation releases the marker independently.
+func (m *Manager) BeginClientBody(ctx context.Context) func() {
+	m.mu.Lock()
+	m.waitingForBody++
+	m.mu.Unlock()
+	finish := sync.OnceFunc(func() {
+		m.mu.Lock()
+		m.waitingForBody--
+		m.mu.Unlock()
+	})
+	stop := context.AfterFunc(ctx, finish)
+	return func() {
+		stop()
+		finish()
+	}
+}
+
+// FirstBodyReceived ends the startup interval on data, a terminal response,
+// or cancellation. A transfer may report progress through multiple wrappers.
+func (l *DownloadLease) FirstBodyReceived() {
+	if l == nil || l.firstBody == nil {
+		return
+	}
+	l.firstBody.Do(func() {
+		m := l.manager
+		m.mu.Lock()
+		m.waitingForBody--
+		m.mu.Unlock()
+	})
+}
+
 func (l *DownloadLease) Close() {
 	if l == nil {
 		return
 	}
-	l.once.Do(func() { m := l.manager; m.mu.Lock(); m.active--; m.mu.Unlock() })
+	l.once.Do(func() {
+		l.FirstBodyReceived()
+		m := l.manager
+		m.mu.Lock()
+		m.active--
+		m.mu.Unlock()
+	})
 }
 func (m *Manager) CheckObjectSize(n int64) error {
 	if n > m.cfg.MaxObjectBytes {

@@ -113,12 +113,15 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 	var admission *resource.DownloadLease
 	if t.resources != nil {
 		var err error
-		admission, err = t.resources.AcquireDownload(r.Context())
+		admission, err = t.resources.AcquireRepositoryDownload(r.Context())
 		if err != nil {
 			return nil, err
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), t.timeout)
+	if t.resources.BatchesDiskProbes() {
+		ctx = context.WithValue(ctx, firstMirrorBodyKey{}, admission)
+	}
 	if admission != nil {
 		context.AfterFunc(ctx, admission.Close)
 	}
@@ -129,6 +132,7 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 		return nil, err
 	}
 	if res.StatusCode == http.StatusSwitchingProtocols {
+		admission.FirstBodyReceived()
 		if body, ok := res.Body.(io.ReadWriteCloser); ok {
 			upgrade := &timeoutUpgradeBody{ReadWriteCloser: body, cancel: cancel, release: admission.Close}
 			// The HTTP transport transfers connection ownership after 101 and no

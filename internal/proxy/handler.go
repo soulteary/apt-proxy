@@ -181,6 +181,8 @@ type routing struct {
 // the per-Server state previously held in package-level globals: the
 // AppState, distro Registry, URL rewriters, and the host-pattern cache.
 type PackageStruct struct {
+	beginColdBody func(context.Context) func()
+
 	metalink     *metalink.Controller
 	mirrorHealth *mirrorhealth.Controller
 	Handler      http.Handler   // The underlying HTTP handler (typically a reverse proxy)
@@ -326,6 +328,10 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	if mode.All() {
 		mode = distro.ModeOf(opts.Mode)
 	}
+	if opts.Resources.BatchesDiskProbes() {
+		// Observe the mirror body before by-hash verification can spool it.
+		transport = firstMirrorBodyTransport{transport}
+	}
 	if opts.TransportWrapper != nil {
 		transport = opts.TransportWrapper(transport)
 	}
@@ -336,6 +342,7 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	rewriters := newRewriters(mode, opts.State, opts.Registry, opts.Async, bench)
 
 	ps := &PackageStruct{
+
 		traffic:      opts.Traffic,
 		rankings:     opts.Rankings,
 		metalink:     metalinks,
@@ -376,6 +383,9 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 				return nil
 			},
 		}},
+	}
+	if opts.Resources.BatchesDiskProbes() {
+		ps.beginColdBody = opts.Resources.BeginClientBody
 	}
 	if !opts.DisableOfficialHTTPSMarkers {
 		ps.officialScope = officialCacheScope(opts.FollowRedirects, opts.UpstreamAccess)

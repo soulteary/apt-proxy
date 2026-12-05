@@ -201,6 +201,7 @@ resources:
   total_temp_mb: 4096
   max_active_downloads: 32
   min_free_mb: 128
+  disk_probe_batch_kib: 0    # 0 表示每次写入检查；范围 1–4096 KiB，同次探测结果最多使用 100 ms
 
 # 仅支持 YAML；0 选择以下默认值，不表示无限制。
 download:
