@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## v0.20.3 - 2026-12-05
+
+Update the Go dependencies used by the HTTP cache, request tracing, health endpoints and middleware. Mirror configuration and cache files use the same format as v0.20.2.
+
 ## [0.20.2] - 2026-12-01
 
 - Accept anonymous `HTTPS///` requests for the official Debian main and security archives when Debian is enabled. These requests use the named HTTPS origin, including on installations with a pinned mirror. Set `official_https_markers: false` and restart to retain explicit-only authorization. Remove the new key before rolling back to a release that does not recognize it. See [repository configuration](docs/repository-configuration.md#official-debian-https-markers).
