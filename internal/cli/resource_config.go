@@ -2,7 +2,9 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 
+	"github.com/soulteary/apt-proxy/internal/config"
 	"github.com/soulteary/apt-proxy/internal/resource"
 )
 
@@ -28,5 +30,12 @@ func (s *Server) buildResourceManager() (*resource.Manager, error) {
 		dir = os.TempDir()
 	}
 	cfg.DiskDirs = []string{dir}
+	if limits.DiskProbeBatchKiB != nil {
+		cfg.DiskProbeBatchBytes = *limits.DiskProbeBatchKiB * 1024
+	}
+	if s.config.Storage.Backend != config.StorageBackendS3 {
+		// Native httpcache-kit stages entries here before renaming into place.
+		cfg.CacheStagingDir = filepath.Join(s.config.CacheDir, "staging", "v1")
+	}
 	return resource.New(cfg)
 }

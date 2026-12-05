@@ -12,6 +12,7 @@ resources:
   total_temp_mb: 4096
   max_active_downloads: 32
   min_free_mb: 128
+  disk_probe_batch_kib: 0
 ```
 
 All units are MiB. Omitted or zero values select these bounded defaults.
@@ -31,7 +32,7 @@ then the inline charge is released. An expired, failed or canceled transfer
 releases its active slot and closes owned response bodies. HTTP cache writes
 keep the response-copy charge until background publication finishes.
 
-Every disk reservation checks the cache/staging filesystem's available space.
+By default, every disk reservation checks the destination filesystem's available space.
 It conservatively subtracts all held temporary reservations as well as the
 configured headroom, preventing concurrent writers from each promising the
 same free space. This can refuse admission before the physical filesystem is
@@ -39,6 +40,20 @@ full. Inspection failures refuse admission; Linux and macOS provide this
 check. Temporary space retained by unrelated programs or processes is visible
 through filesystem free space, but the byte and download counters are local to
 one daemon. Operators sharing a volume should allocate per-instance limits.
+
+Set `resources.disk_probe_batch_kib` to a value from 1 to 4096 to reuse
+a filesystem measurement. A value of 1024 allows the process to grant up to
+1 MiB from one measurement, for at most 100 ms. Omit the setting or set it
+to zero to check every write. The byte cap and active-download limit still
+apply to each operation. External writers can consume space between checks.
+Each daemon on a shared volume has its own allowance and outstanding writes.
+
+A new disk lease checks its destination on its first write. Native cache entry
+staging uses `staging/v1` under the cache root, which may be a separate mount.
+S3 spills use its local temporary directory. Closing a disk lease or returning bytes after a short write discards the unused allowance. A rename
+can leave all published bytes on disk. Only a fresh measurement can grant
+space again. Near the configured headroom, or for a write larger than the batch,
+the process checks the individual write. A failed check refuses admission.
 
 An active-download or shared temporary-resource admission refusal produces 503
 and `Retry-After: 1`. The additional legacy unknown-length spool size/budget

@@ -1,11 +1,48 @@
 package config
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestDiskProbeBatchConfiguration(t *testing.T) {
+	load := func(yaml string) *Config {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "resources.yaml")
+		if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfigFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	omitted := load("resources: {}\n")
+	if omitted.Resources.DiskProbeBatchKiB != nil {
+		t.Fatal("omitted batch was set")
+	}
+	active := load("resources:\n  disk_probe_batch_kib: 1024\n")
+	for _, n := range []int64{0, 1, 4096} {
+		override := load(fmt.Sprintf("resources:\n  disk_probe_batch_kib: %d\n", n))
+		merged := MergeConfigsWithExplicit(active, override, &cliExplicit{})
+		if merged.Resources.DiskProbeBatchKiB == nil || *merged.Resources.DiskProbeBatchKiB != n {
+			t.Fatalf("batch override %d lost", n)
+		}
+	}
+	merged := MergeConfigsWithExplicit(active, omitted, &cliExplicit{})
+	if merged.Resources.DiskProbeBatchKiB == nil || *merged.Resources.DiskProbeBatchKiB != 1024 {
+		t.Fatal("omitted override erased configured batch")
+	}
+	for _, n := range []int64{-1, 4097, math.MaxInt64} {
+		if err := ValidateResourceConfig(ResourceConfig{DiskProbeBatchKiB: &n}); err == nil {
+			t.Fatalf("accepted %d KiB", n)
+		}
+	}
+}
 
 func TestResourcesYAMLMergeAndValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resources.yaml")
