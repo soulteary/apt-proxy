@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -114,4 +115,65 @@ func TestBatchedHeadroomWhileMirrorBodyIsPending(t *testing.T) {
 	}
 	get(pool+"pkg_3_amd64.deb", "MISS")
 	get(byHash, "HIT")
+}
+
+func TestBatchedColdDownloadFlushesFirstBody(t *testing.T) {
+	resume := make(chan struct{})
+	sendRest := sync.OnceFunc(func() { close(resume) })
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Content-Length", "4")
+		_, _ = io.WriteString(w, "d")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		select {
+		case <-resume:
+			_, _ = io.WriteString(w, "one")
+		case <-r.Context().Done():
+		}
+	}))
+	defer mirror.Close()
+	batch := int64(1024)
+	cfg := withTestMirrors(&config.Config{
+		CacheDir: t.TempDir(), Mode: distro.TypeUbuntu,
+		Resources: config.ResourceConfig{DiskProbeBatchKiB: &batch},
+	})
+	cfg.Mirrors.Ubuntu = mirror.URL + "/ubuntu/"
+	s, err := NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.shutdown() }()
+	web := httptest.NewServer(s.newHandler())
+	defer web.Close()
+	defer sendRest()
+	client := web.Client()
+	client.Timeout = 5 * time.Second
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, web.URL+"/ubuntu/pool/main/p/pkg/pkg_1_amd64.deb", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("User-Agent", "Debian APT-HTTP/1.3")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Cache") != "MISS" {
+		t.Fatalf("status %d, cache %q", resp.StatusCode, resp.Header.Get("X-Cache"))
+	}
+	var first [1]byte
+	if _, err := io.ReadFull(resp.Body, first[:]); err != nil || first[0] != 'd' {
+		t.Fatalf("first byte %q before mirror resumed: %v", first, err)
+	}
+	sendRest()
+	rest, err := io.ReadAll(resp.Body)
+	if err != nil || string(rest) != "one" {
+		t.Fatalf("remaining body %q: %v", rest, err)
+	}
+	if _, ok := resp.Trailer[httpcache.CacheStagingHeader]; ok {
+		t.Fatal("APT response included the staging trailer")
+	}
 }

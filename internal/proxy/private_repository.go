@@ -16,7 +16,9 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/soulteary/apt-proxy/internal/distro"
@@ -96,5 +98,43 @@ func (ap *PackageStruct) serveMatchedRepository(w http.ResponseWriter, r *http.R
 		rule:               rule,
 		omitStagingTrailer: r.ProtoMajor == 1 && strings.HasPrefix(r.UserAgent(), "Debian APT-HTTP/"),
 	}
-	ap.Handler.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
+	var downstream http.ResponseWriter = rw
+	if ap.flushColdBody && r.Method == http.MethodGet {
+		downstream = &coldBodyWriter{responseWriter: rw}
+	}
+	ap.Handler.ServeHTTP(downstream, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
+}
+
+// coldBodyWriter sends the first staged body bytes without waiting for the
+// next mirror read and cache staging write to fill the HTTP server's buffer.
+type coldBodyWriter struct {
+	*responseWriter
+	finalHeader bool
+	flushBody   bool
+}
+
+func (w *coldBodyWriter) WriteHeader(status int) {
+	if !w.finalHeader && (status >= http.StatusOK || status == http.StatusSwitchingProtocols) {
+		w.finalHeader = true
+		// Check the cache's staging decision before responseWriter removes
+		// its diagnostic trailer for APT clients using HTTP/1.1.
+		w.flushBody = status == http.StatusOK && w.Header().Get(httpcache.CacheHeader) == "MISS" &&
+			slices.ContainsFunc(w.Header().Values("Trailer"), func(v string) bool {
+				return strings.EqualFold(v, httpcache.CacheStagingHeader)
+			})
+	}
+	w.responseWriter.WriteHeader(status)
+}
+
+func (w *coldBodyWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	if n == 0 || err != nil || !w.flushBody {
+		return n, err
+	}
+	w.flushBody = false
+	err = http.NewResponseController(w.ResponseWriter).Flush()
+	if errors.Is(err, http.ErrNotSupported) {
+		return n, nil
+	}
+	return n, err
 }

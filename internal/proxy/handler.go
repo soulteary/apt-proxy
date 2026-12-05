@@ -181,6 +181,8 @@ type routing struct {
 // the per-Server state previously held in package-level globals: the
 // AppState, distro Registry, URL rewriters, and the host-pattern cache.
 type PackageStruct struct {
+	flushColdBody bool
+
 	metalink     *metalink.Controller
 	mirrorHealth *mirrorhealth.Controller
 	Handler      http.Handler   // The underlying HTTP handler (typically a reverse proxy)
@@ -340,6 +342,8 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	rewriters := newRewriters(mode, opts.State, opts.Registry, opts.Async, bench)
 
 	ps := &PackageStruct{
+		flushColdBody: opts.Resources.BatchesDiskProbes(),
+
 		traffic:      opts.Traffic,
 		rankings:     opts.Rankings,
 		metalink:     metalinks,
