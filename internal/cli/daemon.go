@@ -517,7 +517,7 @@ func (s *Server) Start() error {
 func (s *Server) serve(ctx context.Context, sighupChan <-chan os.Signal) error {
 	listener, err := net.Listen("tcp", s.config.Listen)
 	if err != nil {
-		return wrapErr(apperrors.ErrInternal, "server error", err)
+		return stderrors.Join(wrapErr(apperrors.ErrInternal, "server error", err), s.shutdown())
 	}
 	return s.serveListener(ctx, listener, sighupChan)
 }
@@ -572,7 +572,9 @@ func (s *Server) serveListener(ctx context.Context, listener net.Listener, sighu
 	for {
 		select {
 		case err := <-serverErr:
-			return wrapErr(apperrors.ErrInternal, "server error", err)
+			// ServeTLS can fail before net/http takes ownership of the listener.
+			_ = listener.Close()
+			return stderrors.Join(wrapErr(apperrors.ErrInternal, "server error", err), s.shutdown())
 		case <-sighupChan:
 			scheduleReload()
 		case <-reloadDone:
@@ -748,6 +750,7 @@ func (s *Server) shutdown() error {
 	if s.traffic != nil {
 		if err := s.traffic.Close(); err != nil {
 			s.log.Warn().Err(err).Msg("could not persist traffic history at shutdown")
+			errs = append(errs, wrapErr(apperrors.ErrInternal, "could not persist traffic history at shutdown", err))
 		}
 	}
 

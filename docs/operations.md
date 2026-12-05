@@ -125,9 +125,12 @@ observed duration and any gaps. The endpoint uses the management API's authentic
 and rate limit. The page requests a key when the server requires one.
 
 Upstream bytes count HTTP response bodies read by the proxy, including reads made for
-request-driven retries, redirects and mirror validation. Downstream bytes count the
-body written for each repository request. A range hit contributes only the bytes
-served. HEAD and 304 responses contribute a request and zero downstream bytes.
+request-driven retries, redirects and mirror validation. When the HTTP transport
+negotiates gzip automatically, the count uses the decompressed body it returns.
+When the client requests gzip explicitly and the origin sends it, the count uses
+the compressed body. Downstream bytes count the body written for each repository
+request. A range hit contributes only the bytes served. HEAD and 304 responses
+contribute a request and zero downstream bytes.
 Upstream attempts and client requests enter their respective buckets when they finish.
 Background mirror election, storage backend I/O and offline snapshot commands are excluded.
 
@@ -141,9 +144,10 @@ Traffic history belongs to one proxy instance. By default, a standalone disk cac
 checkpoints it every minute under `<cachedir>/.apt-proxy-stats`. Purging packages
 preserves this directory. S3 and coordinated shared-disk instances collect in memory
 unless given a dedicated volume through `statistics.dir`. Use `statistics.mode: memory`
-for volatile collection or `off` to disable it. A failed checkpoint leaves the proxy
-serving requests and marks persistence as degraded. An unclean shutdown can lose
-uncheckpointed counts and in-flight transfers.
+for volatile collection or `off` to disable it. A failed periodic checkpoint leaves
+the proxy serving requests and marks persistence as degraded. The proxy attempts a
+final checkpoint on shutdown or listener failure and reports an error if it fails.
+An abrupt exit can lose counts and in-flight transfers since the last successful checkpoint.
 
 ### Metrics
 

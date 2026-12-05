@@ -40,18 +40,25 @@ type Store struct {
 func New(mode, dir string) *Store { return newStore(mode, dir, time.Now) }
 
 func newStore(mode, dir string, now func() time.Time) *Store {
-	begin := now().UTC()
-	s := &Store{now: now, started: begin, clock: begin, active: begin.Truncate(resolution).Unix(),
+	s := &Store{now: now,
 		buckets: make(map[int64]bucket), dirty: make(map[int64]bool),
-		persistence: Persistence{Mode: "memory", Status: "ok"}, sampled: begin, prunedDay: utcDay(begin.Unix())}
+		persistence: Persistence{Mode: "memory", Status: "ok"}}
 	if mode == "off" {
 		s.persistence = Persistence{Mode: "off", Status: "disabled"}
-		return s
 	}
-	if mode != "memory" && dir != "" {
+	if mode != "off" && mode != "memory" && dir != "" {
 		s.openDisk(dir)
+	} else {
+		s.startClock()
 	}
 	return s
+}
+
+func (s *Store) startClock() {
+	begin := s.now().UTC()
+	s.started, s.clock, s.sampled = begin, begin, begin
+	s.active = begin.Truncate(resolution).Unix()
+	s.prunedDay = utcDay(s.active)
 }
 
 func (s *Store) RecordUpstream(g Group, bytes uint64) {

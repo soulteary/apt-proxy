@@ -4,13 +4,18 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,9 +58,18 @@ func (s *trafficTotals) RecordResponse(group traffic.Group, outcome traffic.Outc
 func TestTrafficColdWarmAndRange(t *testing.T) {
 	const size = 10 << 20
 	stats := newTrafficTotals()
+	const tag = `"package-v1"`
+	var validations atomic.Int64
 	packageData := strings.Repeat("a", size)
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			validations.Add(1)
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=0")
 		w.Header().Set("Content-Length", strconv.Itoa(size))
 		w.Header().Set("X-Cache", "HIT")
 		_, _ = io.WriteString(w, packageData)
@@ -110,8 +124,27 @@ func TestTrafficColdWarmAndRange(t *testing.T) {
 			}
 		}
 	}
+	// The first warm GET revalidated the stale entry with a bodyless 304.
+	// Fresh client validators and HEAD then use the same cached object.
+	for _, tc := range []struct {
+		method string
+		status int
+	}{{http.MethodGet, http.StatusNotModified}, {http.MethodHead, http.StatusOK}} {
+		req := httptest.NewRequest(tc.method, "http://proxy/ubuntu/pool/package.deb", nil)
+		if tc.method == http.MethodGet {
+			req.Header.Set("If-None-Match", tag)
+		}
+		rec := httptest.NewRecorder()
+		ps.ServeHTTP(rec, req)
+		if rec.Code != tc.status || rec.Body.Len() != 0 {
+			t.Fatalf("%s: status %d, bytes %d", tc.method, rec.Code, rec.Body.Len())
+		}
+	}
+	if got := validations.Load(); got != 1 {
+		t.Fatalf("origin validations = %d, want 1", got)
+	}
 	if stats.group != (traffic.Group{Kind: "repository", ID: "ubuntu"}) || stats.upstream != size ||
-		stats.requests[traffic.Hit] != 2 || stats.requests[traffic.Miss] != 1 || len(stats.requests) != 2 ||
+		stats.requests[traffic.Hit] != 4 || stats.requests[traffic.Miss] != 1 || len(stats.requests) != 2 ||
 		stats.downstream[traffic.Hit] != 11<<20 || stats.downstream[traffic.Miss] != size {
 		t.Fatalf("group=%v upstream=%d requests=%v downstream=%v", stats.group, stats.upstream, stats.requests, stats.downstream)
 	}
@@ -169,5 +202,106 @@ func TestTrafficOfficialAndExplicitMarkers(t *testing.T) {
 		if stats.requests[traffic.Other] != 1 {
 			t.Fatal("refusals entered repository totals")
 		}
+	}
+}
+
+func TestTrafficGzipBodies(t *testing.T) {
+	body := strings.Repeat("package metadata", 256)
+	var compressed bytes.Buffer
+	gz := gzip.NewWriter(&compressed)
+	if _, err := io.WriteString(gz, body); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept-Encoding") != "gzip" {
+			t.Errorf("origin received Accept-Encoding %q", r.Header.Get("Accept-Encoding"))
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(compressed.Len()))
+		_, _ = w.Write(compressed.Bytes())
+	}))
+	t.Cleanup(origin.Close)
+	for _, tc := range []struct {
+		name, encoding, wantBody string
+	}{
+		{"automatic", "", body},
+		{"explicit", "gzip", compressed.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stats := newTrafficTotals()
+			st := newTestState()
+			st.SetMirror(distro.TypeUbuntu, origin.URL+"/ubuntu/")
+			ps, err := NewPackageStruct(Options{State: st, Registry: newTestRegistry(), Mode: distro.TypeUbuntu, Traffic: stats})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodGet, mutableTestIndex, nil)
+			if tc.encoding != "" {
+				r.Header.Set("Accept-Encoding", tc.encoding)
+			}
+			w := httptest.NewRecorder()
+			ps.ServeHTTP(w, r)
+			if w.Code != 200 || w.Body.String() != tc.wantBody || w.Header().Get("Content-Encoding") != tc.encoding {
+				t.Fatalf("status %d, encoding %q, body length %d", w.Code, w.Header().Get("Content-Encoding"), w.Body.Len())
+			}
+			want := uint64(len(tc.wantBody))
+			if stats.upstream != want || stats.downstream[traffic.Other] != want || stats.requests[traffic.Other] != 1 {
+				t.Fatalf("upstream %d, downstream %v, requests %v", stats.upstream, stats.downstream, stats.requests)
+			}
+		})
+	}
+}
+
+func TestTrafficEarlyHintsUsesFinalResponse(t *testing.T) {
+	const body = "package"
+	var originCalls atomic.Int64
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originCalls.Add(1)
+		w.Header().Set("Link", "</metadata>; rel=preload")
+		w.Header().Set("X-Cache", "HIT")
+		w.WriteHeader(http.StatusEarlyHints)
+		w.Header().Del("Link")
+		w.Header().Del("X-Cache")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(origin.Close)
+	stats := newTrafficTotals()
+	server, _ := budgetedProxyServer(t, func(o *Options) {
+		o.State.SetMirror(distro.TypeUbuntu, origin.URL+"/ubuntu/")
+		o.Traffic = stats
+	})
+	var hints atomic.Int64
+	trace := &httptrace.ClientTrace{Got1xxResponse: func(code int, h textproto.MIMEHeader) error {
+		if code == http.StatusEarlyHints && h.Get("Link") != "" {
+			hints.Add(1)
+		}
+		return nil
+	}}
+	for _, want := range []string{"MISS", "HIT"} {
+		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(t.Context(), trace), http.MethodGet, server.URL+immutableTestPackage, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if err != nil || res.StatusCode != http.StatusOK || string(got) != body ||
+			res.Header.Get("X-Cache") != want || res.Header.Get("Link") != "" || hints.Load() != 1 {
+			t.Fatalf("want %s, status %d, headers %v, body %q, hints %d, error %v", want, res.StatusCode, res.Header, got, hints.Load(), err)
+		}
+	}
+	server.Close() // Wait for the deferred request accounting.
+	if originCalls.Load() != 1 || stats.upstream != uint64(len(body)) || len(stats.requests) != 2 ||
+		stats.requests[traffic.Miss] != 1 || stats.requests[traffic.Hit] != 1 ||
+		stats.downstream[traffic.Miss] != uint64(len(body)) || stats.downstream[traffic.Hit] != uint64(len(body)) {
+		t.Fatalf("origin calls %d, upstream %d, requests %v, downstream %v", originCalls.Load(), stats.upstream, stats.requests, stats.downstream)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -193,29 +194,37 @@ func TestDiskFullRetainsDirtySnapshotAndConcurrentAdds(t *testing.T) {
 }
 
 func TestAbruptExitLosesOnlyUncheckpointedCountsAndCoverage(t *testing.T) {
-	dir := t.TempDir()
 	var c clock
-	c.set(beginning)
-	s := newStore("auto", dir, c.now)
 	g := Group{"metalink", ""}
-	s.RecordResponse(g, Skip, 100)
-	c.set(beginning.Add(time.Minute))
-	if err := s.checkpoint(); err != nil {
-		t.Fatal(err)
+	const crashChild = "APT_PROXY_TEST_TRAFFIC_CRASH_CHILD"
+	const crashExit = 23
+	if os.Getenv(crashChild) == "1" {
+		c.set(beginning)
+		s := newStore("auto", ".", c.now)
+		s.RecordResponse(g, Skip, 100)
+		c.set(beginning.Add(time.Minute))
+		if err := s.checkpoint(); err != nil {
+			t.Fatal(err)
+		}
+		s.RecordResponse(g, Skip, 10)
+		os.Exit(crashExit) // Skip Close and let the OS release the directory lock.
 	}
-	s.RecordResponse(g, Skip, 10)
-	// A crash cannot run the shutdown checkpoint.
-	close(s.stop)
-	<-s.done
-	if err := s.lock.Close(); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAbruptExitLosesOnlyUncheckpointedCountsAndCoverage$")
+	child.Dir = dir
+	child.Env = append(os.Environ(), crashChild+"=1")
+	output, err := child.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != crashExit {
+		t.Fatalf("writer did not reach simulated crash: %v\n%s", err, output)
 	}
 	c.set(beginning.Add(3 * time.Minute))
-	s = startStore(t, &c, "auto", dir)
+	s := startStore(t, &c, "auto", dir)
 	s.RecordResponse(g, Skip, 2)
 	c.set(beginning.Add(resolution))
 	r := s.Report(retention)
-	if r.Totals.DownstreamBytes.Total != 102 || r.Coverage.CoveredSeconds != 180 || len(r.Coverage.Gaps) != 2 {
+	if r.Persistence.Mode != "disk" || r.Totals.Requests.Total != 2 || r.Totals.DownstreamBytes.Total != 102 ||
+		r.Coverage.CoveredSeconds != 180 || len(r.Coverage.Gaps) != 2 {
 		t.Fatalf("unexpected restored time/counters: %+v", r)
 	}
 }

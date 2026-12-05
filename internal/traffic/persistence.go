@@ -44,6 +44,10 @@ func (s *Store) openDisk(dir string) {
 	if err == nil {
 		s.lock, err = lockDirectory(filepath.Join(dir, ".traffic.lock"))
 	}
+	// The previous writer may have committed its last shard while we were
+	// opening the directory. Use a clock sample taken after the handoff to
+	// select the restore window and check for clock rollback.
+	s.startClock()
 	if err == nil {
 		err = s.restore()
 		if err != nil {
