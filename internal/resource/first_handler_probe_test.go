@@ -86,7 +86,7 @@ func TestDetachedFirstSampleCannotRestoreAfterLowWater(t *testing.T) {
 
 func TestConcurrentFirstSamplesRetainDiskGrantsAcrossInlineRefund(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m := probeManager(t, 16)
+		m := probeManager(t, 1024)
 		m.cfg.CacheStagingDir = filepath.Join(m.cfg.DiskDirs[0], "staging")
 		cache := newProbeLease(t, m, httpcache.StageCacheBody)
 		first := newProbeLease(t, m, httpcache.StageHandlerBody)
@@ -135,6 +135,92 @@ func TestConcurrentFirstSamplesRetainDiskGrantsAcrossInlineRefund(t *testing.T) 
 		}
 		if cacheErr != nil {
 			t.Fatal(cacheErr)
+		}
+	})
+}
+
+func TestConcurrentFirstSamplesDoNotSpendBeyondBatchWithoutAnotherMeasurement(t *testing.T) {
+	const size = 600
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		m.cfg.CacheStagingDir = filepath.Join(m.cfg.DiskDirs[0], "staging")
+		cache := newProbeLease(t, m, httpcache.StageCacheBody)
+		first := newProbeLease(t, m, httpcache.StageHandlerBody)
+		second := newProbeLease(t, m, httpcache.StageHandlerBody)
+		cacheStarted, cacheFinish := make(chan struct{}), make(chan struct{})
+		firstStarted, firstFinish := make(chan struct{}), make(chan struct{})
+		secondStarted, secondFinish := make(chan struct{}), make(chan struct{})
+		var cacheCalls, spoolCalls atomic.Int64
+		m.available = func(dir string) (int64, error) {
+			if dir == m.cfg.CacheStagingDir {
+				if cacheCalls.Add(1) == 1 {
+					close(cacheStarted)
+					<-cacheFinish
+				}
+			} else {
+				switch spoolCalls.Add(1) {
+				case 1:
+					close(firstStarted)
+					<-firstFinish
+				case 2:
+					close(secondStarted)
+					<-secondFinish
+				}
+			}
+			return m.cfg.MinFreeBytes + 4096, nil
+		}
+		cacheResult, firstResult, secondResult := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { cacheResult <- cache.Reserve(1) }()
+		<-cacheStarted
+		go func() { firstResult <- first.Reserve(size) }()
+		<-firstStarted
+		go func() { secondResult <- second.Reserve(size) }()
+		<-secondStarted
+		// All three measurements overlap before either first write is admitted.
+		close(firstFinish)
+		err1 := <-firstResult
+		close(secondFinish)
+		synctest.Wait()
+		close(cacheFinish)
+		err2 := <-secondResult
+		calls := spoolCalls.Load()
+		errCache := <-cacheResult
+		if err1 != nil || err2 != nil || errCache != nil {
+			t.Fatal(err1, err2, errCache)
+		}
+		if calls < 3 || cacheCalls.Load() != 1 {
+			t.Fatalf("two first writes of %d bytes each spent the same 1024-byte batch: spool probes=%d, cache probes=%d", size, calls, cacheCalls.Load())
+		}
+	})
+}
+
+func TestOversizedFirstWriteRequiresANewMeasurementWhenAnotherGrantIsPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		m.cfg.CacheStagingDir = filepath.Join(m.cfg.DiskDirs[0], "staging")
+		cache := newProbeLease(t, m, httpcache.StageCacheBody)
+		handler := newProbeLease(t, m, httpcache.StageHandlerBody)
+		entered, resume := make(chan struct{}), make(chan struct{})
+		var spoolCalls atomic.Int64
+		m.available = func(dir string) (int64, error) {
+			if dir == m.cfg.CacheStagingDir {
+				close(entered)
+				<-resume
+			} else {
+				spoolCalls.Add(1)
+			}
+			return m.cfg.MinFreeBytes + 8192, nil
+		}
+		cacheResult, handlerResult := make(chan error, 1), make(chan error, 1)
+		go func() { cacheResult <- cache.Reserve(1) }()
+		<-entered
+		go func() { handlerResult <- handler.Reserve(1500) }()
+		synctest.Wait()
+		usedBefore := m.Stats().TemporaryBytes
+		close(resume)
+		cacheErr, handlerErr := <-cacheResult, <-handlerResult
+		if usedBefore != 0 || cacheErr != nil || handlerErr != nil || spoolCalls.Load() != 2 {
+			t.Fatalf("reserved before regular probe returned=%d, cache=%v handler=%v handler probes=%d", usedBefore, cacheErr, handlerErr, spoolCalls.Load())
 		}
 	})
 }

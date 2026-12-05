@@ -17,6 +17,8 @@ type diskAdmission struct {
 	probe        chan struct{}
 	generation   uint64
 	sequence     uint64
+	sampling     bool
+	remaining    int64 // maximum additional grants during the regular probe
 	spool, cache diskWindow
 }
 
@@ -50,6 +52,9 @@ func (l *Lease) window() *diskWindow {
 }
 
 func (d *diskAdmission) spend(n int64) {
+	if d.sampling {
+		d.remaining -= n
+	}
 	d.cache.credit = max(0, d.cache.credit-n)
 	d.spool.credit = max(0, d.spool.credit-n)
 }
@@ -90,11 +95,23 @@ func (l *Lease) claimProbe(firstHandlerWrite bool) (bool, error) {
 func (m *Manager) diskHeld() int64 { return m.used - m.kinds[StageS3Inline] }
 
 func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
-	m := l.manager
-	ownsProbe, err := l.claimProbe(firstHandlerWrite)
-	if err != nil {
-		return err
+	for {
+		ownsProbe, err := l.claimProbe(firstHandlerWrite)
+		if err != nil {
+			return err
+		}
+		retry, err := l.reserveAgainstProbe(n, ownsProbe)
+		if !retry {
+			return err
+		}
+		// A first-write sample that overlaps more grants than one batch must
+		// join the regular probe. The regular probe reserves room for this write.
+		firstHandlerWrite = false
 	}
+}
+
+func (l *Lease) reserveAgainstProbe(n int64, ownsProbe bool) (retry bool, err error) {
+	m := l.manager
 	if ownsProbe {
 		defer func() { <-m.disk.probe }()
 	}
@@ -102,41 +119,48 @@ func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
 	defer m.mu.Unlock()
 	for {
 		if err := l.check(n); err != nil {
-			return err
+			return false, err
 		}
 		if l.useCredit(n) {
 			l.charge(n)
-			return nil
+			return false, nil
 		}
 		d := &m.disk
 		batch := m.cfg.DiskProbeBatchBytes
 		if ownsProbe {
 			d.sequence++
 			// Leave room for this reservation when other writers use existing credit.
-			room := max(0, batch-n)
-			d.cache.credit = min(d.cache.credit, room)
-			d.spool.credit = min(d.spool.credit, room)
+			d.sampling = true
+			d.remaining = max(0, batch-n)
+			d.cache.credit = min(d.cache.credit, d.remaining)
+			d.spool.credit = min(d.spool.credit, d.remaining)
 		}
 		generation, held, diskHeld := d.generation, m.used, m.diskHeld()
 		start := time.Now()
 		m.mu.Unlock()
 		free, err := l.available()
 		m.mu.Lock()
+		if ownsProbe {
+			d.sampling = false
+		}
 		if err != nil {
 			d.invalidate()
-			return fmt.Errorf("%w: inspect staging disk: %w", ErrAdmission, err)
+			return false, fmt.Errorf("%w: inspect staging disk: %w", ErrAdmission, err)
 		}
 		if err := l.check(n); err != nil {
 			d.invalidate()
-			return err
+			return false, err
 		}
 		room := free - m.cfg.MinFreeBytes
 		if free < m.cfg.MinFreeBytes || m.used > room || n > room-m.used {
 			d.invalidate()
-			return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
+			return false, fmt.Errorf("%w: staging disk headroom", ErrAdmission)
 		}
 		if generation != d.generation {
 			// A publication, refund or more recent failure invalidated this sample.
+			if !ownsProbe {
+				return true, nil
+			}
 			continue
 		}
 		// In batched mode every disk release or close invalidates a measurement.
@@ -145,7 +169,13 @@ func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
 		during := max(0, m.diskHeld()-diskHeld)
 		if held > room || during > room-held || n > room-held-during {
 			d.invalidate()
-			return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
+			return false, fmt.Errorf("%w: staging disk headroom", ErrAdmission)
+		}
+		// Simultaneous first-write samples share the same bound as an
+		// allowance. An oversized reservation must be the only grant since
+		// its measurement. Leave room for a regular probe still in flight.
+		if !ownsProbe && (during > max(0, batch-n) || d.sampling && n > d.remaining) {
+			return true, nil
 		}
 		room = min(room-m.used, room-held-during)
 		if ownsProbe && m.waitingForBody == 0 && n <= batch && room >= 2*batch {
@@ -161,7 +191,7 @@ func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
 		}
 		d.spend(n)
 		l.charge(n)
-		return nil
+		return false, nil
 	}
 }
 
