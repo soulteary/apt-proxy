@@ -4,8 +4,8 @@
 
 | Metric | Value |
 | --- | --- |
-| Total | 803 |
-| Passed | 802 |
+| Total | 804 |
+| Passed | 803 |
 | Failed | 0 |
 | Skipped | 1 |
 | Coverage | 96.89% |
@@ -19,7 +19,7 @@
 | internal/access | pass | 17 | 0 | 95.21% |
 | internal/api | pass | 38 | 0 | 100.00% |
 | internal/benchmarks | pass | 42 | 0 | 98.31% |
-| internal/cli | pass | 110 | 0 | 92.94% |
+| internal/cli | pass | 111 | 0 | 93.13% |
 | internal/config | pass | 79 | 0 | 98.74% |
 | internal/distro | pass | 59 | 0 | 99.68% |
 | internal/errors | pass | 16 | 0 | 98.57% |
@@ -28,7 +28,7 @@
 | internal/mirrorhealth | pass | 29 | 0 | 96.72% |
 | internal/mirrors | pass | 24 | 0 | 97.89% |
 | internal/passthrough | pass | 6 | 0 | 100.00% |
-| internal/proxy | pass | 222 | 0 | 96.67% |
+| internal/proxy | pass | 222 | 0 | 96.60% |
 | internal/repository | pass | 30 | 0 | 95.49% |
 | internal/resource | pass | 10 | 0 | 98.02% |
 | internal/sharedcache | pass | 31 | 0 | 96.28% |
