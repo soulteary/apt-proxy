@@ -27,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/soulteary/apt-proxy/internal/distro"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 )
 
 // passthroughPattern exists only to satisfy distro.Rule, whose Pattern is
@@ -137,6 +138,7 @@ func (ap *PackageStruct) matchPassthrough(r *http.Request) *distro.Rule {
 		Str("path", r.URL.Path).
 		Msg("passing request through to allowlisted origin")
 
+	traffic.Attribute(r.Context(), traffic.Group{Kind: "passthrough"})
 	return passthroughRule
 }
 
@@ -177,6 +179,7 @@ func (ap *PackageStruct) acceptTLSRewriteMarker(
 	if !allowed && ap.currentRouting().officialDebian {
 		status, message := ap.acceptOfficialMarker(r)
 		if status == http.StatusOK {
+			traffic.Attribute(r.Context(), traffic.Group{Kind: "repository", ID: distro.DistroDebian})
 			return passthroughRule
 		}
 		if status != 0 {
@@ -217,6 +220,8 @@ func (ap *PackageStruct) acceptTLSRewriteMarker(
 		Str("origin", host).
 		Str("path", r.URL.Path).
 		Msg("resolving apt-cacher-ng HTTPS/// marker to its origin")
+
+	traffic.Attribute(r.Context(), traffic.Group{Kind: "passthrough"})
 
 	return passthroughRule
 }

@@ -45,6 +45,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/resource"
 	"github.com/soulteary/apt-proxy/internal/sharedcache"
 	"github.com/soulteary/apt-proxy/internal/state"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 )
 
 // Default transport timeouts and limits for upstream requests.
@@ -212,6 +213,7 @@ type PackageStruct struct {
 	// transport is the upstream HTTP transport (with retry+tracing wrapping)
 	// used by the underlying ReverseProxy.
 	transport http.RoundTripper
+	traffic   traffic.Recorder
 
 	// refreshMu serializes RefreshMirrors so two concurrent reload paths
 	// (SIGHUP debounced reload + /api/mirrors/refresh) don't race when
@@ -221,6 +223,7 @@ type PackageStruct struct {
 
 // Options configures NewPackageStruct.
 type Options struct {
+	Traffic                     traffic.Recorder
 	DisableOfficialHTTPSMarkers bool
 	Metalink                    *metalink.Config
 	Resources                   *resource.Manager
@@ -271,8 +274,8 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	if policy != nil && opts.TransportOverride != nil {
 		return nil, errors.New("proxy: upstream policy cannot use an overridden transport")
 	}
+	var probeTransport http.RoundTripper
 	transport := opts.TransportOverride
-	probeTransport := transport
 	var base *http.Transport
 	if transport == nil {
 		base = NewUpstreamTransport(opts.EnableKeepAlive)
@@ -280,8 +283,11 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		if policy != nil {
 			upstream = policy.Transport(base)
 		}
-		probeTransport = upstream
-		transport = NewRetryableTransport(upstream)
+		probeTransport = traffic.UpstreamTransport{RoundTripper: upstream}
+		transport = NewRetryableTransport(probeTransport)
+	} else {
+		transport = traffic.UpstreamTransport{RoundTripper: transport}
+		probeTransport = transport
 	}
 	if !opts.DisableOfficialHTTPSMarkers || (opts.FollowRedirects && !opts.Passthrough.Empty()) {
 		// Innermost of the wrappers below, so that they see one response per
@@ -328,6 +334,7 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	rewriters := newRewriters(mode, opts.State, opts.Registry, opts.Async, bench)
 
 	ps := &PackageStruct{
+		traffic:      opts.Traffic,
 		metalink:     metalinks,
 		mirrorHealth: health,
 		Rules:        rulesForMode(opts.Registry, mode),
@@ -357,6 +364,8 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 				if !validUpstreamStatus(resp.StatusCode) {
 					return fmt.Errorf("upstream answered with invalid status code %d", resp.StatusCode)
 				}
+				// X-Cache describes this proxy. A mirror can itself be behind a cache.
+				resp.Header.Del(httpcache.CacheHeader)
 				trackUpstreamBody(resp)
 				protectPrivateRepositoryResponse(resp)
 				rule, _ := resp.Request.Context().Value(cacheRuleKey{}).(*distro.Rule)
@@ -417,8 +426,8 @@ func newRewriters(mode distro.ModeSet, st *state.AppState, reg *distro.Registry,
 }
 
 // HandleHomePage serves the home page with statistics
-func HandleHomePage(rw http.ResponseWriter, r *http.Request, cacheDir string) {
-	tpl, status := RenderInternalUrls("/", cacheDir)
+func HandleHomePage(rw http.ResponseWriter, r *http.Request, cacheDir, statisticsDir string) {
+	tpl, status := RenderInternalUrls("/", cacheDir, statisticsDir)
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.WriteHeader(status)
 	if _, err := io.WriteString(rw, tpl); err != nil {
@@ -532,7 +541,13 @@ func (ap *PackageStruct) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	if rejectRepositoryMethod(rw, r) {
 		return
 	}
-	ctx, abort := trackUpstreamAbort(r.Context())
+	ctx := r.Context()
+	if ap.traffic != nil {
+		var finish func()
+		ctx, rw, finish = traffic.ObserveRequest(ctx, rw, r.Method, ap.traffic)
+		defer finish()
+	}
+	ctx, abort := trackUpstreamAbort(ctx)
 	defer abort.propagate()
 
 	spanCtx, span := tracing.StartSpan(ctx, "proxy.request")
@@ -743,6 +758,7 @@ func (ap *PackageStruct) processMatchingRule(r *http.Request, rt *routing, entry
 			Msg("request matches a distribution rule but has no mirror to be fetched from")
 		return nil
 	}
+	traffic.Attribute(r.Context(), traffic.Group{Kind: "repository", ID: entry.repositoryID})
 	return rule
 }
 

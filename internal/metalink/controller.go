@@ -23,6 +23,7 @@ import (
 
 	"github.com/soulteary/apt-proxy/internal/access"
 	"github.com/soulteary/apt-proxy/internal/resource"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
 
@@ -176,11 +177,13 @@ func (c *Controller) Handle(w http.ResponseWriter, r *http.Request, next http.Ha
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return true
 		}
+		traffic.Attribute(r.Context(), traffic.Group{Kind: "metalink"})
 		s, err := c.get(r.Context(), q)
 		if err != nil {
 			fail(w, err)
 			return true
 		}
+		traffic.MarkSkip(r.Context())
 		body := c.render(s)
 		w.Header().Set("Content-Type", "application/metalink+xml; charset=utf-8")
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
@@ -209,6 +212,7 @@ func (c *Controller) Handle(w http.ResponseWriter, r *http.Request, next http.Ha
 		http.Error(w, "Metalink snapshot is unknown or expired; refresh metadata", http.StatusGone)
 		return true
 	}
+	traffic.Attribute(r.Context(), traffic.Group{Kind: "metalink"})
 	ctx := context.WithValue(r.Context(), routeKey{}, &route{s, parts[1]})
 	forward := r.Clone(ctx)
 	for name := range forward.Header {

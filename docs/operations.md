@@ -29,6 +29,7 @@ APT Proxy provides REST API endpoints for monitoring and management:
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/cache/stats` | GET | Cache statistics (size, hit rate, item count) |
+| `/api/cache/traffic` | GET | Repository traffic and cache outcomes for a selected window |
 | `/api/cache/purge` | POST | Purge all cached items |
 | `/api/cache/cleanup` | POST | Remove stale cache entries |
 
@@ -114,6 +115,39 @@ Both paths are equivalent: they reload `distributions.yaml` and re-run mirror se
 A reload does not interrupt serving. Mirror re-election is network-bound and can take a while, and for that whole window requests continue to be answered from the previous configuration; the new distributions and their mirrors become visible together, in one step, once the election finishes. A distribution added by the reload is simply not routable until then, rather than matching a rule whose mirror does not exist yet.
 
 ## Observability
+
+### Repository traffic
+
+Open **Cache traffic** from the status page or fetch `GET /api/cache/traffic?window=7d`.
+The available windows are `24h` (default), `7d` and `30d`. Each ends at the last completed
+five-minute UTC boundary. The response includes per-repository rows, their totals, the
+observed duration and any gaps. The endpoint uses the management API's authentication
+and rate limit. The page requests a key when the server requires one.
+
+Upstream bytes count HTTP response bodies read by the proxy, including reads made for
+request-driven retries, redirects and mirror validation. When the HTTP transport
+negotiates gzip automatically, the count uses the decompressed body it returns.
+When the client requests gzip explicitly and the origin sends it, the count uses
+the compressed body. Downstream bytes count the body written for each repository
+request. A range hit contributes only the bytes served. HEAD and 304 responses
+contribute a request and zero downstream bytes.
+Upstream attempts and client requests enter their respective buckets when they finish.
+Background mirror election, storage backend I/O and offline snapshot commands are excluded.
+
+The proxy counts each client request once, using its committed cache outcome.
+`SKIP` covers a bypass and `OTHER` covers requests without a local cache decision.
+Hit rates use `HIT / (HIT + MISS)` in requests or downstream bytes. Totals include all
+four outcomes. Configured repositories use their routing IDs. Allowlisted passthrough
+and dynamic Metalink sources have separate aggregate rows.
+
+Traffic history belongs to one proxy instance. By default, a standalone disk cache
+checkpoints it every minute under `<cachedir>/.apt-proxy-stats`. Purging packages
+preserves this directory. S3 and coordinated shared-disk instances collect in memory
+unless given a dedicated volume through `statistics.dir`. Use `statistics.mode: memory`
+for volatile collection or `off` to disable it. A failed periodic checkpoint leaves
+the proxy serving requests and marks persistence as degraded. The proxy attempts a
+final checkpoint on shutdown or listener failure and reports an error if it fails.
+An abrupt exit can lose counts and in-flight transfers since the last successful checkpoint.
 
 ### Metrics
 

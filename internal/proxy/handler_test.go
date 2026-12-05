@@ -116,7 +116,7 @@ func TestHandleHomePage(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	rr := httptest.NewRecorder()
 
-	HandleHomePage(rr, req, tmpDir)
+	HandleHomePage(rr, req, tmpDir, "")
 
 	if rr.Code != http.StatusOK {
 		t.Errorf("HandleHomePage status = %d, want %d", rr.Code, http.StatusOK)
@@ -146,7 +146,7 @@ func TestRenderInternalUrls(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.url, func(t *testing.T) {
-			_, status := RenderInternalUrls(tt.url, tmpDir)
+			_, status := RenderInternalUrls(tt.url, tmpDir, "")
 			if status != tt.wantStatus {
 				t.Errorf("RenderInternalUrls(%q) status = %d, want %d", tt.url, status, tt.wantStatus)
 			}

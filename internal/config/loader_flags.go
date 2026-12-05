@@ -37,6 +37,8 @@ func defineFlags(flags *flag.FlagSet) {
 		"comma-separated distributions to serve: all, or any of ubuntu / ubuntu-ports / debian / centos / alpine and the IDs in distributions.yaml")
 	flags.Bool("debug", false, "whether to output debugging logging")
 	flags.String("cachedir", DefaultCacheDir, "the dir to store cache data in")
+	flags.String("statistics-mode", "auto", "repository traffic history: auto, memory or off")
+	flags.String("statistics-dir", "", "instance-local directory for repository traffic history")
 	flags.String("ubuntu", "", "the ubuntu mirror for fetching packages")
 	flags.String("ubuntu-ports", "", "the ubuntu ports mirror for fetching packages")
 	flags.String("debian", "", "the debian mirror for fetching packages")
@@ -109,6 +111,10 @@ var flagGroups = []struct {
 	{
 		title: "Server / Mode",
 		flags: []string{"host", "port", "mode", "debug", "config", "distributions-config"},
+	},
+	{
+		title: "Traffic statistics",
+		flags: []string{"statistics-mode", "statistics-dir"},
 	},
 	{
 		title: "Cache (used when storage backend is \"disk\")",
@@ -231,6 +237,8 @@ func splitCommaList(raw string) []string {
 }
 
 type cliExplicit struct {
+	StatisticsMode        bool
+	StatisticsDir         bool
 	Debug                 bool
 	CacheDir              bool
 	Mode                  bool
@@ -334,6 +342,8 @@ func flagVisited(flags *flag.FlagSet, name string) bool {
 // (CLI flag or ENV) so MergeConfigsWithExplicit can honor false/0 overrides.
 func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheDir string, defaultCacheMaxSizeGB int64, defaultCacheTTLHours, defaultCacheCleanupIntervalMin int) (*Config, *cliExplicit) {
 	ex := &cliExplicit{
+		StatisticsMode:        flagOrEnvSet(flags, "statistics-mode", EnvStatisticsMode),
+		StatisticsDir:         flagOrEnvSet(flags, "statistics-dir", EnvStatisticsDir),
 		Debug:                 flagOrEnvValueSet(flags, "debug", EnvDebug),
 		CacheDir:              flagOrEnvSet(flags, "cachedir", EnvCacheDir),
 		UbuntuMirror:          flagOrEnvSet(flags, "ubuntu", EnvUbuntu),
@@ -447,6 +457,10 @@ func buildCLIConfig(flags *flag.FlagSet, defaultHost, defaultPort, defaultCacheD
 	s3TempDir := configutil.ResolveString(flags, "s3-temp-dir", EnvS3TempDir, "", true)
 
 	config := &Config{
+		Statistics: StatisticsConfig{
+			Mode: configutil.ResolveString(flags, "statistics-mode", EnvStatisticsMode, "auto", true),
+			Dir:  configutil.ResolveString(flags, "statistics-dir", EnvStatisticsDir, "", true),
+		},
 		Debug:             debug,
 		CacheDir:          cacheDir,
 		UpstreamKeepAlive: upstreamKeepAlive,

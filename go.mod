@@ -3,12 +3,13 @@ module github.com/soulteary/apt-proxy
 go 1.27.4
 
 require (
+	github.com/felixge/httpsnoop v1.1.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/soulteary/cli-kit v1.9.4
 	github.com/soulteary/health-kit/v4 v4.0.11
 	github.com/soulteary/http-kit/v2 v2.1.3
-	github.com/soulteary/httpcache-kit/v4 v4.1.6
+	github.com/soulteary/httpcache-kit/v4 v4.1.7
 	github.com/soulteary/logger-kit/v3 v3.0.9
 	github.com/soulteary/metrics-kit/v3 v3.0.9
 	github.com/soulteary/middleware-kit/v3 v3.0.9

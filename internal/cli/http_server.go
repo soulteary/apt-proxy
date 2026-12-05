@@ -22,6 +22,7 @@ import (
 	stdlog "log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -94,6 +95,7 @@ func (s *Server) newHandler() http.Handler {
 	}
 
 	healthz := health.Handler(s.healthAggregator)
+	trafficReport := apiHandler(s.handleCacheTraffic)
 	ping := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "pong")
@@ -105,11 +107,17 @@ func (s *Server) newHandler() http.Handler {
 		"/version": {handler: versionhttp.Handler(version.HandlerConfig{Info: s.versionInfo, Pretty: true})},
 		"/metrics": {handler: metrics.HandlerFor(s.metricsRegistry)},
 		"/": {handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			proxy.HandleHomePage(w, r, s.config.CacheDir)
+			proxy.HandleHomePage(w, r, s.config.CacheDir, s.config.StatisticsDir())
 		})},
 		"/static/apt-proxy-logo.png": {handler: http.HandlerFunc(proxy.ServeStaticLogo)},
+		"/traffic":                   {handler: http.HandlerFunc(proxy.ServeTrafficPage)},
+		"/static/traffic.js":         {handler: http.HandlerFunc(proxy.ServeTrafficScript)},
 
-		"/_/ping":              {handler: ping, anyMethod: true},
+		"/_/ping": {handler: ping, anyMethod: true},
+		"/api/cache/traffic": {handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			trafficReport.ServeHTTP(w, r)
+		}), anyMethod: true},
 		"/api/cache/stats":     {handler: apiHandler(s.cacheHandler.HandleCacheStats), anyMethod: true},
 		"/api/cache/purge":     {handler: mutatingAPIHandler(s.cacheHandler.HandleCachePurge), anyMethod: true},
 		"/api/cache/cleanup":   {handler: mutatingAPIHandler(s.cacheHandler.HandleCacheCleanup), anyMethod: true},
@@ -138,6 +146,35 @@ func (s *Server) newHandler() http.Handler {
 	handler = middleware.SecurityHeadersStd(middleware.DefaultSecurityHeadersConfig())(handler)
 	handler = versionhttp.Middleware(s.versionInfo, "X-")(handler)
 	return handler
+}
+
+func (s *Server) handleCacheTraffic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		api.WriteAppError(w, apperrors.New(apperrors.ErrMethodNotAllowed, "Method not allowed"))
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	values := query["window"]
+	window := 24 * time.Hour
+	if err == nil && len(values) == 1 {
+		switch values[0] {
+		case "24h":
+		case "7d":
+			window *= 7
+		case "30d":
+			window *= 30
+		default:
+			window = 0
+		}
+	}
+	if err != nil || len(values) > 1 || window == 0 {
+		api.WriteAppError(w, apperrors.New(apperrors.ErrRequestInvalid, "window must be 24h, 7d or 30d"))
+		return
+	}
+	if err := api.WriteJSON(w, http.StatusOK, s.traffic.Report(window)); err != nil {
+		s.log.Error().Err(err).Msg("failed to write cache traffic report")
+	}
 }
 
 // routePath is the lookup key for operational and management endpoints. They

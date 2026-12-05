@@ -28,6 +28,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/logsafe"
 	"github.com/soulteary/apt-proxy/internal/passthrough"
 	"github.com/soulteary/apt-proxy/internal/sharedcache"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 )
 
 // An allowlisted origin may answer with a redirect instead of the file:
@@ -89,7 +90,7 @@ func newRedirectFollower(next http.RoundTripper, base *http.Transport, policy *a
 		// included.
 		return follower
 	}
-	follower.public = NewRetryableTransport(access.PublicOnly().Transport(base))
+	follower.public = NewRetryableTransport(traffic.UpstreamTransport{RoundTripper: access.PublicOnly().Transport(base)})
 	if policy == nil {
 		follower.egressProxy = base.Proxy
 	}

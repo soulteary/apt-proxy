@@ -20,6 +20,8 @@ const (
 	EnvPort           = "APT_PROXY_PORT"
 	EnvMode           = "APT_PROXY_MODE"
 	EnvCacheDir       = "APT_PROXY_CACHEDIR"
+	EnvStatisticsMode = "APT_PROXY_STATISTICS_MODE"
+	EnvStatisticsDir  = "APT_PROXY_STATISTICS_DIR"
 	EnvDebug          = "APT_PROXY_DEBUG"
 	EnvUbuntu         = "APT_PROXY_UBUNTU"
 	EnvUbuntuPorts    = "APT_PROXY_UBUNTU_PORTS"

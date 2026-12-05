@@ -126,6 +126,9 @@ func applyDefaultsWithExplicit(config *Config, ex *cliExplicit) *Config {
 	if config.CacheDir == "" {
 		config.CacheDir = DefaultCacheDir
 	}
+	if config.Statistics.Mode == "" {
+		config.Statistics.Mode = "auto"
+	}
 
 	if config.Listen == "" {
 		config.Listen = mirrors.BuildListenAddress(DefaultHost, DefaultPort)

@@ -23,12 +23,31 @@ import (
 // DirSize returns the total size in bytes of all files under path.
 // Uses filepath.WalkDir for fewer syscalls and better performance (Go 1.16+).
 func DirSize(path string) (uint64, error) {
+	return DirSizeExcept(path, "")
+}
+
+// DirSizeExcept omits a statistics directory nested in the cache volume.
+func DirSizeExcept(path, exclude string) (uint64, error) {
+	if exclude != "" {
+		var err error
+		exclude, err = filepath.Abs(exclude)
+		if err != nil {
+			return 0, err
+		}
+		path, err = filepath.Abs(path)
+		if err != nil {
+			return 0, err
+		}
+	}
 	var size int64
-	err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(path, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if name == exclude && name != path {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		info, err := d.Info()

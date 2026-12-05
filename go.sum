@@ -8,6 +8,8 @@ github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSs
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
+github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
+github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
 github.com/go-logr/logr v1.4.4 h1:tG4xh9yMsRCAiodLVTxyrkzSZ9+o0L1Kg/+cPVcbP/8=
 github.com/go-logr/logr v1.4.4/go.mod h1:9T104GzyrTigFIr8wt5mBrctHMim0Nb2HLGrmQ40KvY=
@@ -71,8 +73,8 @@ github.com/soulteary/health-kit/v4 v4.0.11 h1:qnsumjEn1ops2s6XErZakcqZbsnyrZW41d
 github.com/soulteary/health-kit/v4 v4.0.11/go.mod h1:QC+1z+JLqtg43i7w1euHe/KkH6C3/Ybu1dFnwtChdvQ=
 github.com/soulteary/http-kit/v2 v2.1.3 h1:zlChMguvqc6GPJs5JOGwnw4BUV8lo4HSFzFm+Hz2WTw=
 github.com/soulteary/http-kit/v2 v2.1.3/go.mod h1:uwYCeiDfvHI8RGggibZkJsMabyAwvX6123AC1/cCNm4=
-github.com/soulteary/httpcache-kit/v4 v4.1.6 h1:tqRKaEct1K1KlOIGTW85x8I36AKSKaZVK8mzybcUeQs=
-github.com/soulteary/httpcache-kit/v4 v4.1.6/go.mod h1:5PvaVBkURBTFJfF8NGCQayIVkxYeIUu0AQlivK6APXs=
+github.com/soulteary/httpcache-kit/v4 v4.1.7 h1:t6PlKfxh5Qc1E4osqMVjfZIkWlKYcSD9UvvTSRM2J/o=
+github.com/soulteary/httpcache-kit/v4 v4.1.7/go.mod h1:5PvaVBkURBTFJfF8NGCQayIVkxYeIUu0AQlivK6APXs=
 github.com/soulteary/logger-kit/v3 v3.0.9 h1:LNUW6aVVMyK7HUKmLN/ykuwnI5Jtlm/HwX5R6ClhbtQ=
 github.com/soulteary/logger-kit/v3 v3.0.9/go.mod h1:XJVkNL00ay5DERp4lAgFnKme3aYpTHOr6CcqaQxFV4s=
 github.com/soulteary/metrics-kit/v3 v3.0.9 h1:kdNEBFggkmKlUEHxnaLdaUw2ZsfEt0WxfARQ4ejqq50=

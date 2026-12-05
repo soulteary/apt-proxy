@@ -6,13 +6,16 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/soulteary/apt-proxy/internal/config"
 	apperrors "github.com/soulteary/apt-proxy/internal/errors"
+	"github.com/soulteary/apt-proxy/internal/traffic"
 	logger "github.com/soulteary/logger-kit/v3"
 )
 
@@ -93,6 +96,9 @@ func TestStartReturnsListenerErrors(t *testing.T) {
 			s := makeIsolationServer(t, "invalid-listener", "key", "http://127.0.0.1:1")
 			s.config.Listen = "127.0.0.1:invalid"
 			s.config.TLS.Enabled = tls
+			if tls {
+				s.config.Listen = "127.0.0.1:0"
+			}
 			s.config.TLS.CertFile = "missing-cert.pem"
 			s.config.TLS.KeyFile = "missing-key.pem"
 			err := s.Start()
@@ -100,7 +106,49 @@ func TestStartReturnsListenerErrors(t *testing.T) {
 			if !errors.As(err, &appErr) || appErr.Code != apperrors.ErrInternal {
 				t.Fatalf("listener error=%v", err)
 			}
+			restarted := traffic.New("auto", s.config.StatisticsDir())
+			defer restarted.Close()
+			if got := restarted.Report(24 * time.Hour).Persistence.Mode; got != "disk" {
+				t.Fatalf("statistics directory remained locked after Start returned: mode=%s", got)
+			}
 		})
+	}
+}
+
+func TestListenerErrorPreservesUncheckpointedTraffic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := makeIsolationServer(t, "listener-error", "", "http://127.0.0.1:1")
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		group := traffic.Group{Kind: "repository", ID: "debian"}
+		s.traffic.RecordUpstream(group, 84)
+		s.traffic.RecordResponse(group, traffic.Miss, 84)
+		if err := s.serveListener(t.Context(), listener, nil); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("serveListener error = %v", err)
+		}
+		restarted := traffic.New("auto", s.config.StatisticsDir())
+		defer restarted.Close()
+		time.Sleep(5 * time.Minute)
+		r := restarted.Report(24 * time.Hour)
+		if r.Persistence.Mode != "disk" || r.Totals == nil || r.Totals.Requests.Miss != 1 ||
+			r.Totals.UpstreamBytes != 84 || r.Totals.DownstreamBytes.Miss != 84 {
+			t.Fatalf("traffic after listener failure: %+v, totals=%+v", r.Persistence, r.Totals)
+		}
+	})
+}
+
+func TestShutdownReportsTrafficCheckpointFailure(t *testing.T) {
+	s := makeIsolationServer(t, "checkpoint-error", "", "http://127.0.0.1:1")
+	if err := os.Rename(s.config.StatisticsDir(), filepath.Join(t.TempDir(), "history")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.shutdown(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("shutdown with unavailable history directory: got %v, want file not found", err)
 	}
 }
 

@@ -30,6 +30,12 @@ server:
   # Enable verbose debug logging
   debug: false
 
+# Repository traffic history
+statistics:
+  # auto persists history for a standalone disk cache. memory keeps it in RAM.
+  mode: auto # auto | memory | off
+  # dir: /var/lib/apt-proxy/traffic  # One directory per proxy instance.
+
 # Cache configuration
 cache:
   # Directory to store cached packages

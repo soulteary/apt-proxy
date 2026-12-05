@@ -95,6 +95,14 @@ distributions:
 		t.Fatalf("NewPackageStruct: %v", err)
 	}
 
+	// The report follows the selected route, even for an archive served under /debian/.
+	stats := newTrafficTotals()
+	ps.traffic = stats
+	requestThrough(ps, http.MethodGet, "http://download.proxmox.com/debian/pbs-client/dists/trixie/Release", nil)
+	if stats.group.Kind != "repository" || stats.group.ID != "proxmox" || stats.upstream == 0 {
+		t.Fatalf("unexpected traffic attribution: group=%v bytes=%d", stats.group, stats.upstream)
+	}
+
 	type routeCase struct {
 		name       string
 		host       string
