@@ -62,6 +62,13 @@ ends. Other downloads can continue making progress during either interval.
 Unknown-length and by-hash verification can use batching during their own
 initial spool, before the response is ready for delivery.
 
+When batching is available, a single download can reuse the remaining allowance
+for successive writes to its response spool. While downloads overlap, each
+spool write needs a measurement that started after the write requested space.
+Writers already waiting on the same destination can share that measurement
+up to the batch limit. Cache publication can use its remaining allowance
+across successive writes.
+
 An active-download or shared temporary-resource admission refusal produces 503
 and `Retry-After: 1`. The additional legacy unknown-length spool size/budget
 sub-limit still produces 502. An upstream object exceeding the limit is rejected before

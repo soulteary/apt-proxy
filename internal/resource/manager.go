@@ -125,13 +125,19 @@ func (l *Lease) Reserve(n int64) error {
 	if firstWrite {
 		l.firstProbe = m.disk.sequence + 1
 	}
-	if n == 0 || !l.needsDisk() || l.useCredit(n) {
+	minSequence := l.firstProbe
+	if m.active > 1 && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody {
+		// Concurrent spool writes can share a measurement that begins after they
+		// arrive. Later calls need a newer measurement while downloads overlap.
+		minSequence = m.disk.sequence + 1
+	}
+	if n == 0 || !l.needsDisk() || l.useCredit(n, minSequence) {
 		l.charge(n)
 		m.mu.Unlock()
 		return nil
 	}
 	m.mu.Unlock()
-	return l.reserveOnDisk(n, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
+	return l.reserveOnDisk(n, minSequence, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
 }
 
 // check and charge run with manager.mu held.

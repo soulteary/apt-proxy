@@ -60,10 +60,10 @@ func (d *diskAdmission) spend(n int64) {
 }
 
 // A new file must inspect its own destination before it can spend credit.
-func (l *Lease) useCredit(n int64) bool {
+func (l *Lease) useCredit(n int64, minSequence uint64) bool {
 	d := &l.manager.disk
 	w := l.window()
-	if l.manager.waitingForBody != 0 || w.credit < n || w.sequence < l.firstProbe || !time.Now().Before(w.until) {
+	if l.manager.waitingForBody != 0 || w.credit < n || w.sequence < minSequence || !time.Now().Before(w.until) {
 		return false
 	}
 	d.spend(n)
@@ -94,13 +94,13 @@ func (l *Lease) claimProbe(firstHandlerWrite bool) (bool, error) {
 // diskHeld returns outstanding reservations for disk-backed stages with m.mu held.
 func (m *Manager) diskHeld() int64 { return m.used - m.kinds[StageS3Inline] }
 
-func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
+func (l *Lease) reserveOnDisk(n int64, minSequence uint64, firstHandlerWrite bool) error {
 	for {
 		ownsProbe, err := l.claimProbe(firstHandlerWrite)
 		if err != nil {
 			return err
 		}
-		retry, err := l.reserveAgainstProbe(n, ownsProbe)
+		retry, err := l.reserveAgainstProbe(n, minSequence, ownsProbe)
 		if !retry {
 			return err
 		}
@@ -110,7 +110,7 @@ func (l *Lease) reserveOnDisk(n int64, firstHandlerWrite bool) error {
 	}
 }
 
-func (l *Lease) reserveAgainstProbe(n int64, ownsProbe bool) (retry bool, err error) {
+func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool) (retry bool, err error) {
 	m := l.manager
 	if ownsProbe {
 		defer func() { <-m.disk.probe }()
@@ -121,7 +121,7 @@ func (l *Lease) reserveAgainstProbe(n int64, ownsProbe bool) (retry bool, err er
 		if err := l.check(n); err != nil {
 			return false, err
 		}
-		if l.useCredit(n) {
+		if l.useCredit(n, minSequence) {
 			l.charge(n)
 			return false, nil
 		}
