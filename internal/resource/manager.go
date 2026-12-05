@@ -43,13 +43,14 @@ type Config struct {
 }
 
 type Manager struct {
-	mu         sync.Mutex
-	cfg        Config
-	used, peak int64
-	active     int
-	kinds      map[httpcache.StageKind]int64
-	available  func(string) (int64, error)
-	disk       diskAdmission
+	mu             sync.Mutex
+	cfg            Config
+	used, peak     int64
+	active         int
+	waitingForBody int
+	kinds          map[httpcache.StageKind]int64
+	available      func(string) (int64, error)
+	disk           diskAdmission
 }
 
 type Stats struct {
@@ -192,11 +193,26 @@ func (l *Lease) Close() {
 }
 
 type DownloadLease struct {
-	manager *Manager
-	once    sync.Once
+	manager   *Manager
+	once      sync.Once
+	firstBody *sync.Once
 }
 
 func (m *Manager) AcquireDownload(ctx context.Context) (*DownloadLease, error) {
+	return m.acquireDownload(ctx, false)
+}
+
+// AcquireRepositoryDownload also tracks the wait for the first mirror body
+// bytes when batched probes are enabled. Other download slots only count capacity.
+func (m *Manager) AcquireRepositoryDownload(ctx context.Context) (*DownloadLease, error) {
+	return m.acquireDownload(ctx, m.BatchesDiskProbes())
+}
+
+func (m *Manager) BatchesDiskProbes() bool {
+	return m != nil && m.cfg.DiskProbeBatchBytes > 0
+}
+
+func (m *Manager) acquireDownload(ctx context.Context, trackBody bool) (*DownloadLease, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -206,13 +222,39 @@ func (m *Manager) AcquireDownload(ctx context.Context) (*DownloadLease, error) {
 		return nil, fmt.Errorf("%w: active download limit", ErrAdmission)
 	}
 	m.active++
-	return &DownloadLease{manager: m}, nil
+	l := &DownloadLease{manager: m}
+	if trackBody {
+		l.firstBody = new(sync.Once)
+		m.waitingForBody++
+	}
+	return l, nil
 }
+
+// FirstBodyReceived ends the startup interval on data, a terminal response,
+// or cancellation. A transfer may report progress through multiple wrappers.
+func (l *DownloadLease) FirstBodyReceived() {
+	if l == nil || l.firstBody == nil {
+		return
+	}
+	l.firstBody.Do(func() {
+		m := l.manager
+		m.mu.Lock()
+		m.waitingForBody--
+		m.mu.Unlock()
+	})
+}
+
 func (l *DownloadLease) Close() {
 	if l == nil {
 		return
 	}
-	l.once.Do(func() { m := l.manager; m.mu.Lock(); m.active--; m.mu.Unlock() })
+	l.once.Do(func() {
+		l.FirstBodyReceived()
+		m := l.manager
+		m.mu.Lock()
+		m.active--
+		m.mu.Unlock()
+	})
 }
 func (m *Manager) CheckObjectSize(n int64) error {
 	if n > m.cfg.MaxObjectBytes {

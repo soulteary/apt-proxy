@@ -159,6 +159,47 @@ func TestProbeChecksDestinationAndOutstandingWrites(t *testing.T) {
 	}
 }
 
+func TestActiveWritersCheckDiskWhileMirrorDownloadsStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := probeManager(t, 1024)
+		calls := 0
+		m.available = func(string) (int64, error) { calls++; return 1 << 30, nil }
+		l := newProbeLease(t, m, httpcache.StageHandlerBody)
+		check := func(wantCalls int) {
+			t.Helper()
+			if err := l.Reserve(1); err != nil || wantCalls != calls {
+				t.Fatalf("calls=%d want=%d error=%v", calls, wantCalls, err)
+			}
+		}
+		check(1)
+		check(1)
+		first, err := m.AcquireRepositoryDownload(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := m.AcquireRepositoryDownload(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(2) // the writer continues while two responses are outstanding
+		first.FirstBodyReceived()
+		first.FirstBodyReceived()
+		check(3)
+		second.Close() // an upstream error or a canceled request before any body
+		second.FirstBodyReceived()
+		second.Close()
+		check(4)
+		check(4)
+		if n := m.Stats().ActiveDownloads; n != 1 {
+			t.Fatalf("body progress released an active slot: active=%d", n)
+		}
+		first.Close()
+		if n := m.Stats().ActiveDownloads; n != 0 {
+			t.Fatal(n)
+		}
+	})
+}
+
 func TestAbandonedRefreshDiscardsEarlierDiskCredit(t *testing.T) {
 	for _, abandoned := range []string{"canceled", "capacity exhausted"} {
 		t.Run(abandoned, func(t *testing.T) {

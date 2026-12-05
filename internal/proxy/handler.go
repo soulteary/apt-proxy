@@ -326,6 +326,10 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	if mode.All() {
 		mode = distro.ModeOf(opts.Mode)
 	}
+	if opts.Resources.BatchesDiskProbes() {
+		// Observe the mirror body before by-hash verification can spool it.
+		transport = firstMirrorBodyTransport{transport}
+	}
 	if opts.TransportWrapper != nil {
 		transport = opts.TransportWrapper(transport)
 	}

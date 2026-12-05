@@ -62,7 +62,7 @@ func (d *diskAdmission) spend(n int64) {
 func (l *Lease) useCredit(n int64) bool {
 	d := &l.manager.disk
 	w := l.window()
-	if w.credit < n || w.sequence < l.firstProbe || !time.Now().Before(w.until) {
+	if l.manager.waitingForBody != 0 || w.credit < n || w.sequence < l.firstProbe || !time.Now().Before(w.until) {
 		return false
 	}
 	d.spend(n)
@@ -126,7 +126,7 @@ func (l *Lease) reserveOnDisk(n int64) error {
 			d.invalidate()
 			return fmt.Errorf("%w: staging disk headroom", ErrAdmission)
 		}
-		if n <= batch && free-m.cfg.MinFreeBytes-held >= 2*batch {
+		if m.waitingForBody == 0 && n <= batch && free-m.cfg.MinFreeBytes-held >= 2*batch {
 			w.credit = batch - d.duringProbe
 			w.sequence = d.sequence
 			w.until = start.Add(diskProbeLifetime)
