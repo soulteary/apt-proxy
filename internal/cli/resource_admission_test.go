@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/soulteary/apt-proxy/internal/config"
 	"github.com/soulteary/apt-proxy/internal/distro"
+	"github.com/soulteary/apt-proxy/internal/resource"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
 
@@ -101,5 +103,24 @@ func TestProductionUnifiedCopiesPreserveResponseWhenCacheRefused(t *testing.T) {
 	}
 	if srv.cache.Stats().ItemCount != 0 {
 		t.Fatal("two overlapping copies exceeded quota but cache entry was admitted")
+	}
+}
+
+func TestLegacySpoolLimitAppliesToStaging(t *testing.T) {
+	srv := &Server{config: &config.Config{Download: config.DownloadConfig{TotalSpoolMB: 1}, Resources: config.ResourceConfig{MinFreeMB: 1}}}
+	manager, err := srv.buildResourceManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := manager.NewLease(t.Context(), httpcache.StageKind("download"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := lease.Reserve(1 << 20); err != nil {
+		t.Fatalf("reserve one MiB: %v", err)
+	}
+	if err := lease.Reserve(1); !errors.Is(err, resource.ErrAdmission) {
+		t.Fatalf("reservation above the configured spool limit returned %v", err)
 	}
 }
