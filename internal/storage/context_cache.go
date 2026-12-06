@@ -21,6 +21,12 @@ func (c *VerifiedCache) StoreContext(ctx context.Context, res *httpcache.Resourc
 
 var _ httpcache.ContextStore = (*VerifiedCache)(nil)
 
+// FixedStageStoreKey returns the native key used by StoreContext so that a
+// pending file cannot replace a newer generation of the same entry.
+func (c *VerifiedCache) FixedStageStoreKey(key string) string {
+	return privateCacheNamespace + key
+}
+
 // NewDirectStage creates a private candidate. StoreContext still applies the
 // repository key namespace and the ordinary publication policy.
 func (c *VerifiedCache) NewDirectStage(ctx context.Context, dir string, kind httpcache.StageKind, budget httpcache.StagingBudget) (*httpcache.DirectStage, error) {

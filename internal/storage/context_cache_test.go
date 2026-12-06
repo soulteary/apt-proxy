@@ -50,6 +50,9 @@ func TestVerifiedCacheStoreContextPreservesOwnershipAndNamespace(t *testing.T) {
 	if !slices.Equal(backend.keys, want) {
 		t.Fatalf("context publication escaped the private cache namespace: %v", backend.keys)
 	}
+	if pendingKey := cache.FixedStageStoreKey("GET:http://mirror.example/package.deb"); pendingKey != backend.keys[0] {
+		t.Fatalf("pending file fenced %q, publication used %q", pendingKey, backend.keys[0])
+	}
 }
 
 func TestVerifiedCacheStoreContextLegacyFallbackHonorsCancellation(t *testing.T) {
