@@ -66,6 +66,7 @@ type Server struct {
 	config              *config.Config          // Application configuration
 	cache               httpcache.ExtendedCache // HTTP cache implementation with management capabilities
 	cacheProxy          *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
+	directStage         bool                    // Effective setting after backend and integrity checks
 	traffic             *traffic.Store
 	rankings            *rankings.Store
 	s3fs                *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
@@ -253,6 +254,7 @@ func (s *Server) initialize() error {
 		cacheConfig.Integrity = httpcache.IntegritySHA256
 	}
 	cacheConfig.DirectStage = s.directStageEnabled(cacheConfig)
+	s.directStage = cacheConfig.DirectStage
 	cache, err := s.initCache(cacheConfig)
 	if err != nil {
 		return wrapErr(apperrors.ErrCacheInit, "failed to initialize cache", err)

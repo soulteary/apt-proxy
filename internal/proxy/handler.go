@@ -181,7 +181,8 @@ type routing struct {
 // the per-Server state previously held in package-level globals: the
 // AppState, distro Registry, URL rewriters, and the host-pattern cache.
 type PackageStruct struct {
-	beginColdBody func(context.Context) func()
+	beginColdBody    func(context.Context) func()
+	directStageFlush bool
 
 	metalink     *metalink.Controller
 	mirrorHealth *mirrorhealth.Controller
@@ -344,19 +345,19 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 	rewriters := newRewriters(mode, opts.State, opts.Registry, opts.Async, bench)
 
 	ps := &PackageStruct{
-
-		traffic:      opts.Traffic,
-		rankings:     opts.Rankings,
-		metalink:     metalinks,
-		mirrorHealth: health,
-		Rules:        rulesForMode(opts.Registry, mode),
-		CacheDir:     opts.CacheDir,
-		log:          log,
-		state:        opts.State,
-		registry:     opts.Registry,
-		passthrough:  opts.Passthrough,
-		bench:        bench,
-		transport:    transport,
+		directStageFlush: opts.DirectStages != nil,
+		traffic:          opts.Traffic,
+		rankings:         opts.Rankings,
+		metalink:         metalinks,
+		mirrorHealth:     health,
+		Rules:            rulesForMode(opts.Registry, mode),
+		CacheDir:         opts.CacheDir,
+		log:              log,
+		state:            opts.State,
+		registry:         opts.Registry,
+		passthrough:      opts.Passthrough,
+		bench:            bench,
+		transport:        transport,
 		Handler: &abortSafeHandler{handler: &httputil.ReverseProxy{
 			BufferPool: opts.DirectStages.BufferPool(),
 			Rewrite:    func(*httputil.ProxyRequest) {},

@@ -104,8 +104,23 @@ func (ap *PackageStruct) serveMatchedRepository(w http.ResponseWriter, r *http.R
 		defer writer.endStartup()
 		downstream = writer
 	}
+	if ap.directStageFlush && r.Method == http.MethodGet {
+		downstream = directStageResponseWriter{ResponseWriter: downstream, client: w}
+	}
 	ap.Handler.ServeHTTP(downstream, r.WithContext(context.WithValue(r.Context(), cacheRuleKey{}, rule)))
 }
+
+// Carry the client's flush capability through repository header rewriting.
+type directStageResponseWriter struct {
+	http.ResponseWriter
+	client http.ResponseWriter
+}
+
+func (w directStageResponseWriter) FlushError() error {
+	return http.NewResponseController(w.client).Flush()
+}
+
+func (w directStageResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // coldBodyWriter sends the first staged body bytes without waiting for the
 // next mirror read and cache staging write to fill the HTTP server's buffer.

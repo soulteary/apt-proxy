@@ -257,14 +257,14 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		}
 		return fields
 	}
-	batch := s.resources.BatchesDiskProbes()
-	if batch {
+	forwardFlush := s.resources.BatchesDiskProbes() || s.directStage
+	if forwardFlush {
 		next = forwardLogFlush(next)
 	}
 	logged := logger.Middleware(cfg)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), responseHeaderKey{}, w.Header())
-		if batch && r.Method == http.MethodGet {
+		if forwardFlush && r.Method == http.MethodGet {
 			ctx = context.WithValue(ctx, accessLogWriterKey{}, w)
 		}
 		logged.ServeHTTP(w, r.WithContext(ctx))

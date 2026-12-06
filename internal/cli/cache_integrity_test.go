@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/config"
 	"github.com/soulteary/apt-proxy/internal/distro"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
+	"github.com/soulteary/logger-kit/v3"
 )
 
 func TestProductionChecksumRejectsUnknownMode(t *testing.T) {
@@ -236,8 +238,30 @@ func TestDirectStageConfiguration(t *testing.T) {
 			if tc.noIntegrity {
 				cache.Integrity = httpcache.IntegrityDisabled
 			}
-			if got := s.directStageEnabled(cache); got != tc.want {
-				t.Fatalf("direct staging enabled = %t, want %t", got, tc.want)
+			s.directStage = s.directStageEnabled(cache)
+			if s.directStage != tc.want {
+				t.Fatalf("direct staging enabled = %t, want %t", s.directStage, tc.want)
+			}
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				rec := httptest.NewRecorder()
+				var logs bytes.Buffer
+				s.log = logger.New(logger.Config{Level: logger.InfoLevel, Output: &logs, Format: logger.FormatJSON})
+				var flushErr error
+				s.accessLog(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusAccepted)
+					flushErr = http.NewResponseController(w).Flush()
+					if method == http.MethodGet {
+						_, _ = io.WriteString(w, "chunk")
+					}
+				})).ServeHTTP(rec, httptest.NewRequest(method, "/package.deb", nil))
+				wantFlush := tc.want && method == http.MethodGet
+				if rec.Code != http.StatusAccepted || rec.Flushed != wantFlush ||
+					(wantFlush && flushErr != nil) || (!wantFlush && !errors.Is(flushErr, http.ErrNotSupported)) {
+					t.Fatalf("%s: status %d, flushed %t, error %v", method, rec.Code, rec.Flushed, flushErr)
+				}
+				if method == http.MethodGet && (rec.Body.String() != "chunk" || !strings.Contains(logs.String(), `"size":5`)) {
+					t.Fatalf("logged body: %q, log: %s", rec.Body, logs.String())
+				}
 			}
 		})
 	}
