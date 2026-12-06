@@ -206,16 +206,16 @@ func (t *completeUnknownBodyTransport) spoolDirect(ctx context.Context, res *htt
 	if t.deferSHA256 {
 		deferred, err := stage.DeferSHA256()
 		if err == nil {
-			return spoolUnknownStage(t, ctx, res, deferred, t.stages.UsePendingBody)
+			return spoolUnknownStage(ctx, t, res, deferred, t.stages.UsePendingBody)
 		}
 		if !errors.Is(err, httpcache.ErrDirectStageUnavailable) {
 			return 0, errors.Join(err, res.Body.Close(), stage.Close())
 		}
 	}
-	return spoolUnknownStage(t, ctx, res, stage, sharedcache.UseVerifiedBody)
+	return spoolUnknownStage(ctx, t, res, stage, sharedcache.UseVerifiedBody)
 }
 
-func spoolUnknownStage[B io.Closer](t *completeUnknownBodyTransport, ctx context.Context, res *http.Response, stage interface {
+func spoolUnknownStage[B io.Closer](ctx context.Context, t *completeUnknownBodyTransport, res *http.Response, stage interface {
 	io.WriteCloser
 	Seal() (B, error)
 }, install func(context.Context, *http.Response, B) error) (int64, error) {
