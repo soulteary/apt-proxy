@@ -1,11 +1,11 @@
 # Go Report Card
 
-**Grade: A+** (96.7%)
+**Grade: A+** (96.3%)
 
 | Metric | Value |
 | ------ | ----- |
-| Files | 285 |
-| Issues | 79 |
+| Files | 347 |
+| Issues | 109 |
 
 ## Checks
 
@@ -14,7 +14,7 @@
 | gofmt | 100% |
 | go_vet | 100% |
 | ineffassign | 100% |
-| gocyclo | 72% |
+| gocyclo | 68% |
 | license | 100% |
 | misspell | 100% |
 
@@ -22,186 +22,261 @@
 
 ### gocyclo
 
+- `internal/rankings/shard.go`
+  - Line 80: cyclomatic complexity 35 for function decodeHour
+- `internal/cli/shared_resource_test.go`
+  - Line 70: cyclomatic complexity 33 for function TestSharedColdIdentityCoalescesThroughFailoverAndResourceBudget
+  - Line 191: cyclomatic complexity 18 for function TestSharedVerificationCancellationReleasesAllResourcesAndMissLock
+- `internal/cli/deferred_delivery_crash_test.go`
+  - Line 45: cyclomatic complexity 32 for function TestDeferredUnknownCrashDuringDelivery
+- `internal/mirrorhealth/reselection_test.go`
+  - Line 14: cyclomatic complexity 25 for function TestRuntimeFailoverReselectionClearsOnlyCompleteResponses
+- `internal/repository/edge_cases_test.go`
+  - Line 392: cyclomatic complexity 21 for function TestRepositoryClosureWithAbsentIndexVariants
+- `internal/traffic/store_test.go`
+  - Line 37: cyclomatic complexity 20 for function TestWindowTotalsCoverageAndExpiry
+- `internal/cli/headroom_startup_test.go`
+  - Line 25: cyclomatic complexity 16 for function TestBatchedHeadroomWhileMirrorBodyIsPending
+- `internal/cli/mirror_health_resource_test.go`
+  - Line 21: cyclomatic complexity 43 for function TestProductionFailoverSharesAdmissionAndVerifiesCandidateCache
+- `internal/proxy/handler.go`
+  - Line 260: cyclomatic complexity 33 for function NewPackageStruct
+  - Line 682: cyclomatic complexity 16 for function (*PackageStruct).handleExternalURLs
+  - Line 95: cyclomatic complexity 16 for function (*PackageStruct).registryRoutes
+- `internal/cli/repository.go`
+  - Line 20: cyclomatic complexity 31 for function RunRepository
+- `internal/cli/metalink_test.go`
+  - Line 23: cyclomatic complexity 30 for function TestMetalinkServerCacheAndRefresh
+- `internal/cli/traffic_report_test.go`
+  - Line 68: cyclomatic complexity 17 for function TestTrafficReportWindows
+- `internal/distro/apt_indexes_test.go`
+  - Line 30: cyclomatic complexity 16 for function TestContentsPdiffCoverage
+- `internal/metalink/controller.go`
+  - Line 160: cyclomatic complexity 27 for function (*Controller).Handle
+  - Line 74: cyclomatic complexity 24 for function parseQuery
+  - Line 563: cyclomatic complexity 22 for function (*routingTransport).RoundTrip
+  - Line 391: cyclomatic complexity 21 for function (*Controller).read
+  - Line 108: cyclomatic complexity 18 for function publicRequest
+- `internal/cli/daemon.go`
+  - Line 202: cyclomatic complexity 29 for function (*Server).initialize
+- `internal/cli/apt_sources_test.go`
+  - Line 33: cyclomatic complexity 29 for function TestProductionSourceArtifactsRewriteAndCache
 - `internal/proxy/immutable_cache_test.go`
   - Line 173: cyclomatic complexity 24 for function TestExpiredEntryDuringUpstreamFailure
-- `internal/config/loader_merge.go`
-  - Line 23: cyclomatic complexity 64 for function MergeConfigsWithExplicit
-  - Line 189: cyclomatic complexity 52 for function MergeConfigs
-- `internal/proxy/download_guard.go`
-  - Line 101: cyclomatic complexity 30 for function (*completeUnknownBodyTransport).RoundTrip
-- `internal/cli/mirror_refresh_failure_test.go`
-  - Line 18: cyclomatic complexity 24 for function TestMirrorRefreshAPIFailurePreservesRequests
-- `internal/repository/index.go`
-  - Line 300: cyclomatic complexity 23 for function (*Store).verify
-  - Line 122: cyclomatic complexity 16 for function (*Store).selectedIndexes
+- `internal/repository/archive.go`
+  - Line 65: cyclomatic complexity 21 for function (*Store).Import
+- `internal/proxy/download_crash_test.go`
+  - Line 15: cyclomatic complexity 20 for function TestSpoolDoesNotSurviveProcessKill
+- `internal/sharedcache/locks_test.go`
+  - Line 17: cyclomatic complexity 19 for function TestFileCoordinatorCancellationAndCrashRelease
+- `internal/proxy/official_marker_test.go`
+  - Line 139: cyclomatic complexity 17 for function TestOfficialAndExplicitMarkerCacheFills
+- `internal/proxy/mirror_logging_test.go`
+  - Line 162: cyclomatic complexity 21 for function TestRepositoryLogsAndSpansRedactCredentials
+- `internal/traffic/rankings.go`
+  - Line 75: cyclomatic complexity 16 for function clientAddress
+- `internal/cli/apt_installers_test.go`
+  - Line 33: cyclomatic complexity 30 for function TestProductionInstallerFilesRewriteAndCache
+- `internal/proxy/range_cache_test.go`
+  - Line 17: cyclomatic complexity 26 for function TestRepositoryRangeCache
+- `internal/rankings/checkpoint.go`
+  - Line 126: cyclomatic complexity 24 for function (*recoveredCut).planReplay
+  - Line 237: cyclomatic complexity 20 for function (*rankingDir).recoverPending
 - `internal/config/loader.go`
-  - Line 121: cyclomatic complexity 22 for function applyDefaultsWithExplicit
-- `internal/proxy/redirect.go`
-  - Line 100: cyclomatic complexity 20 for function (*redirectFollower).RoundTrip
-- `internal/mirrorhealth/controller.go`
-  - Line 122: cyclomatic complexity 20 for function (*Controller).RoundTrip
+  - Line 121: cyclomatic complexity 23 for function applyDefaultsWithExplicit
+- `internal/sharedcache/transport_edges_test.go`
+  - Line 31: cyclomatic complexity 21 for function TestVerifiedTransportAdmissionFailuresCloseOwnedResources
+- `internal/proxy/rewriter.go`
+  - Line 614: cyclomatic complexity 21 for function rewriteToMirror
+- `internal/metalink/traffic_test.go`
+  - Line 28: cyclomatic complexity 20 for function TestMetalinkTrafficIncludesDiscoveryAndFallback
+- `internal/mirrorhealth/controller_test.go`
+  - Line 440: cyclomatic complexity 19 for function TestRuntimeFailoverConcurrentRequestsShareSelection
+- `internal/metalink/config.go`
+  - Line 98: cyclomatic complexity 34 for function New
+- `internal/sharedcache/policy.go`
+  - Line 40: cyclomatic complexity 33 for function New
 - `internal/repository/repository_test.go`
   - Line 498: cyclomatic complexity 31 for function TestOfficialArchiveLayoutSnapshotOffline
   - Line 310: cyclomatic complexity 24 for function TestSnapshotExportImportAndArchiveRejection
   - Line 579: cyclomatic complexity 16 for function TestOfficialArchiveLayoutExportImportAndRepair
-- `internal/proxy/interrupted_download_test.go`
-  - Line 55: cyclomatic complexity 22 for function TestInterruptedUpstreamDownloadRecovers
-- `internal/cli/client_access_test.go`
-  - Line 30: cyclomatic complexity 21 for function TestProductionDownloadClientAccess
-- `internal/cli/shared_cache_test.go`
-  - Line 23: cyclomatic complexity 19 for function TestSharedRepositoryInstancesCoalesceVerifiedContent
-- `internal/distro/apt_appstream_test.go`
-  - Line 19: cyclomatic complexity 18 for function TestDebStyleAppStreamCoverage
-- `internal/config/loader_test.go`
-  - Line 24: cyclomatic complexity 18 for function TestLoadConfigFile
-- `tests/integration/s3_storage_test.go`
-  - Line 119: cyclomatic complexity 16 for function TestS3VFSEndToEnd
-- `internal/cli/lifecycle_coverage_test.go`
-  - Line 28: cyclomatic complexity 16 for function TestServeReloadBurstAndCancellation
-- `internal/proxy/mirror_logging_test.go`
-  - Line 162: cyclomatic complexity 21 for function TestRepositoryLogsAndSpansRedactCredentials
-- `internal/distro/apt_installers_test.go`
-  - Line 19: cyclomatic complexity 18 for function TestDebStyleInstallerCoverage
-- `internal/proxy/range_cache_test.go`
-  - Line 17: cyclomatic complexity 26 for function TestRepositoryRangeCache
-- `internal/storage/s3vfs/crash_test.go`
-  - Line 59: cyclomatic complexity 24 for function TestS3SpillDoesNotSurviveRepeatedProcessKill
-- `internal/proxy/rewriter.go`
-  - Line 614: cyclomatic complexity 21 for function rewriteToMirror
-- `internal/config/coverage_behavior_test.go`
-  - Line 161: cyclomatic complexity 18 for function TestValidateTLSFilesAndBackendFailures
-- `internal/mirrorhealth/health_body_test.go`
-  - Line 14: cyclomatic complexity 17 for function TestRuntimeFailoverCountsIncompleteSuccessfulBodies
 - `internal/cli/shared_status_test.go`
   - Line 169: cyclomatic complexity 31 for function TestSharedHeadFallbackThroughMirror304PreservesAndWithdrawsGet
   - Line 80: cyclomatic complexity 16 for function TestSharedByHash304FreshensExistingVerifiedBody
   - Line 21: cyclomatic complexity 16 for function TestSharedByHashMissingMirrorDoesNotPoisonHealthyMirror
-- `internal/cli/metalink_test.go`
-  - Line 23: cyclomatic complexity 30 for function TestMetalinkServerCacheAndRefresh
-- `internal/cli/apt_sources_test.go`
-  - Line 33: cyclomatic complexity 29 for function TestProductionSourceArtifactsRewriteAndCache
-- `internal/proxy/transport_edges_test.go`
-  - Line 22: cyclomatic complexity 26 for function TestRetryTransportRequestBodyReplayAndFailure
-- `internal/distro/apt_sources_test.go`
-  - Line 19: cyclomatic complexity 19 for function TestDebStyleSourceCoverage
-- `internal/cli/immutable_cache_test.go`
-  - Line 34: cyclomatic complexity 17 for function TestProductionImmutableArtifactCaching
-- `internal/proxy/immutable_fallback_test.go`
-  - Line 33: cyclomatic complexity 38 for function TestImmutableFallbackTransport
-- `internal/proxy/handler.go`
-  - Line 250: cyclomatic complexity 30 for function NewPackageStruct
-  - Line 643: cyclomatic complexity 16 for function (*PackageStruct).handleExternalURLs
-  - Line 94: cyclomatic complexity 16 for function (*PackageStruct).registryRoutes
-- `internal/cli/apt_installers_test.go`
-  - Line 33: cyclomatic complexity 30 for function TestProductionInstallerFilesRewriteAndCache
-- `internal/cli/daemon.go`
-  - Line 190: cyclomatic complexity 24 for function (*Server).initialize
-- `internal/metalink/edge_cases_test.go`
-  - Line 29: cyclomatic complexity 18 for function TestMetadataEndpointSuccessFailureAndExpiry
+- `internal/resource/headroom.go`
+  - Line 125: cyclomatic complexity 26 for function (*Lease).reserveAgainstProbe
+- `internal/mirrorhealth/snapshots.go`
+  - Line 23: cyclomatic complexity 24 for function (*Controller).observe
+- `internal/repository/index.go`
+  - Line 300: cyclomatic complexity 23 for function (*Store).verify
+  - Line 122: cyclomatic complexity 16 for function (*Store).selectedIndexes
+- `internal/cli/shared_cache_test.go`
+  - Line 23: cyclomatic complexity 19 for function TestSharedRepositoryInstancesCoalesceVerifiedContent
+- `internal/rankings/report_bounds_test.go`
+  - Line 86: cyclomatic complexity 34 for function TestRankedAndOmittedKeysAgainstExactWindows
+- `internal/config/statistics_migration_test.go`
+  - Line 19: cyclomatic complexity 22 for function TestRankingTrustMigrationPreservesClientHistory
+- `internal/cli/direct_stage_test.go`
+  - Line 455: cyclomatic complexity 22 for function TestDirectStageConcurrentVerificationBudget
+  - Line 333: cyclomatic complexity 21 for function TestDirectStagePreverificationFailure
+  - Line 105: cyclomatic complexity 20 for function TestDirectStageAdmissionAndRestart
+  - Line 256: cyclomatic complexity 17 for function TestDirectStageCrashRecovery
+- `internal/proxy/corrupt_cache_test.go`
+  - Line 20: cyclomatic complexity 20 for function TestDamagedPackageIsDownloadedAgain
+- `internal/proxy/cache_review_regression_test.go`
+  - Line 111: cyclomatic complexity 19 for function TestNotModifiedKeepsDamagedBodyDetectable
+- `internal/config/coverage_behavior_test.go`
+  - Line 161: cyclomatic complexity 18 for function TestValidateTLSFilesAndBackendFailures
+- `internal/mirrorhealth/health_body_test.go`
+  - Line 14: cyclomatic complexity 17 for function TestRuntimeFailoverCountsIncompleteSuccessfulBodies
+- `internal/metalink/metalink_test.go`
+  - Line 144: cyclomatic complexity 24 for function TestVerifiedFallbackRefreshAndCanonicalIdentity
+  - Line 395: cyclomatic complexity 20 for function TestMetadataPrivacyAndArtifactRevalidation
+  - Line 478: cyclomatic complexity 19 for function TestConfigurationAndRoutingValidation
+- `internal/traffic/persistence.go`
+  - Line 80: cyclomatic complexity 20 for function (*Store).restore
+  - Line 228: cyclomatic complexity 16 for function (*Store).checkpointWith
+- `internal/mirrorhealth/controller.go`
+  - Line 122: cyclomatic complexity 20 for function (*Controller).RoundTrip
+- `internal/benchmarks/mirror_logging_test.go`
+  - Line 19: cyclomatic complexity 20 for function TestBenchmarkLogsRedactCredentialsWithoutChangingResults
+- `internal/storage/s3vfs/http_failure_test.go`
+  - Line 29: cyclomatic complexity 18 for function TestS3ConfigurationAndHTTPFailures
+- `internal/distro/apt_appstream_test.go`
+  - Line 19: cyclomatic complexity 18 for function TestDebStyleAppStreamCoverage
+- `internal/config/loader_test.go`
+  - Line 24: cyclomatic complexity 18 for function TestLoadConfigFile
 - `tests/integration/multi_server_test.go`
   - Line 260: cyclomatic complexity 17 for function TestMultiServerBenchmarkCacheIsIsolated
+- `internal/metalink/xml.go`
+  - Line 59: cyclomatic complexity 72 for function (*Controller).parse
+- `internal/cli/repository_methods_test.go`
+  - Line 16: cyclomatic complexity 30 for function TestProductionRepositoryRejectsWritesBeforeMirrorAuthentication
+- `internal/proxy/traffic_test.go`
+  - Line 58: cyclomatic complexity 27 for function TestTrafficColdWarmAndRange
+  - Line 258: cyclomatic complexity 19 for function TestTrafficEarlyHintsUsesFinalResponse
+- `internal/cli/rankings_test.go`
+  - Line 106: cyclomatic complexity 26 for function TestRankingReportOrderingAndPublicSurfaces
+- `internal/traffic/packages.go`
+  - Line 24: cyclomatic complexity 20 for function rankedPackage
+- `internal/proxy/redirect.go`
+  - Line 101: cyclomatic complexity 20 for function (*redirectFollower).RoundTrip
+- `internal/resource/spool_sample_test.go`
+  - Line 11: cyclomatic complexity 17 for function TestOverlappingSpoolWritersShareTheNextMeasurement
+- `internal/sharedcache/cache_edges_test.go`
+  - Line 88: cyclomatic complexity 16 for function TestMarkerValidationAndPersistenceFailure
+- `internal/storage/s3vfs/roundtrip_test.go`
+  - Line 42: cyclomatic complexity 26 for function (*memoryS3).RoundTrip
+- `internal/proxy/transport_edges_test.go`
+  - Line 22: cyclomatic complexity 26 for function TestRetryTransportRequestBodyReplayAndFailure
+- `internal/proxy/private_repository_test.go`
+  - Line 59: cyclomatic complexity 22 for function TestPrivateRepositoryRequestsBypassSharedCache
+- `internal/rankings/rankings_test.go`
+  - Line 27: cyclomatic complexity 18 for function TestHoursRankEachMetricAndMergeResiduals
+  - Line 73: cyclomatic complexity 16 for function TestWeightedSummaryAgainstExactCounts
+- `internal/cli/rankings.go`
+  - Line 87: cyclomatic complexity 18 for function parseRankingQuery
+- `internal/proxy/official_mirror_test.go`
+  - Line 469: cyclomatic complexity 17 for function TestRefreshPrefersPreviousMirrorOverOfficialMirror
+- `internal/proxy/mode_set_test.go`
+  - Line 141: cyclomatic complexity 17 for function TestModeSetServesExactlyTheEnabledDistributions
+  - Line 411: cyclomatic complexity 16 for function TestRefreshMirrorsKeepsAndReplacesTheEnabledSet
+- `internal/proxy/download_budget_test.go`
+  - Line 239: cyclomatic complexity 16 for function TestSpoolDeletionFailureKeepsBudget
+- `internal/proxy/download_guard.go`
+  - Line 105: cyclomatic complexity 27 for function (*completeUnknownBodyTransport).RoundTrip
+- `internal/mirrorhealth/failover.go`
+  - Line 13: cyclomatic complexity 33 for function (*Controller).failover
+  - Line 151: cyclomatic complexity 16 for function (*Controller).verify
+- `internal/proxy/concurrent_cache_test.go`
+  - Line 19: cyclomatic complexity 30 for function TestRepositoryConcurrentColdDownloads
+- `internal/proxy/direct_unknown_test.go`
+  - Line 179: cyclomatic complexity 19 for function testDirectUnknownCloseAndSharedSpoolLimit
+  - Line 105: cyclomatic complexity 17 for function TestDeferredUnknownSharesNetworkBufferPool
+- `internal/storage/verified_cache_test.go`
+  - Line 14: cyclomatic complexity 17 for function TestVerifiedCacheRejectsDamagedDiskBodies
 - `internal/cli/daemon_test.go`
   - Line 123: cyclomatic complexity 16 for function TestProductionProxyRouteRewritesAndCaches
-- `internal/cli/mirror_health_resource_test.go`
-  - Line 21: cyclomatic complexity 43 for function TestProductionFailoverSharesAdmissionAndVerifiesCandidateCache
-- `internal/sharedcache/policy.go`
-  - Line 39: cyclomatic complexity 33 for function New
+- `internal/config/loader_merge.go`
+  - Line 23: cyclomatic complexity 68 for function MergeConfigsWithExplicit
+  - Line 202: cyclomatic complexity 56 for function MergeConfigs
+- `internal/sharedcache/transport.go`
+  - Line 126: cyclomatic complexity 32 for function (*verifiedTransport).RoundTrip
+- `internal/cli/repository_test.go`
+  - Line 19: cyclomatic complexity 24 for function TestRepositoryCommandPrefetchVerifyRepairExportImport
+- `internal/rankings/persistence_test.go`
+  - Line 770: cyclomatic complexity 23 for function TestCompressedHistorySurvivesRestartsAndMemoryMode
+  - Line 198: cyclomatic complexity 22 for function TestRankingRetentionAndCorruption
+  - Line 49: cyclomatic complexity 20 for function TestRankingAbsoluteCheckpointAndRestart
+  - Line 478: cyclomatic complexity 17 for function TestRankingsMemoryRespectsActiveOwnerAndDisabledPackages
+  - Line 435: cyclomatic complexity 17 for function TestRankingsDiskMemoryDiskStartsNewClientEpoch
+  - Line 148: cyclomatic complexity 17 for function TestRankingQuotaIncludesAtomicReplacement
+  - Line 101: cyclomatic complexity 17 for function TestRankingPrivateOwnershipPolicyAndClear
+- `internal/cli/cache_integrity_test.go`
+  - Line 130: cyclomatic complexity 20 for function TestProductionVaryLookupAcrossRestart
+  - Line 217: cyclomatic complexity 17 for function TestDirectStageConfiguration
+- `internal/traffic/context.go`
+  - Line 62: cyclomatic complexity 18 for function observeRequest
+- `internal/cli/immutable_cache_test.go`
+  - Line 34: cyclomatic complexity 17 for function TestProductionImmutableArtifactCaching
+- `internal/cli/apt_appstream_test.go`
+  - Line 33: cyclomatic complexity 29 for function TestProductionAppStreamFilesRewriteAndCache
+- `internal/rankings/checkpoint_test.go`
+  - Line 268: cyclomatic complexity 26 for function TestPendingCutDoesNotRollBackInstalledHistory
 - `internal/repository/repository.go`
   - Line 375: cyclomatic complexity 25 for function (*Store).Prefetch
   - Line 69: cyclomatic complexity 23 for function Open
   - Line 184: cyclomatic complexity 20 for function validateSelection
   - Line 478: cyclomatic complexity 17 for function (*Store).validateManifest
   - Line 274: cyclomatic complexity 17 for function (*Store).saveObject
-- `internal/sharedcache/transport_edges_test.go`
-  - Line 31: cyclomatic complexity 21 for function TestVerifiedTransportAdmissionFailuresCloseOwnedResources
-- `internal/proxy/download_crash_test.go`
-  - Line 15: cyclomatic complexity 20 for function TestSpoolDoesNotSurviveProcessKill
-- `internal/sharedcache/locks_test.go`
-  - Line 17: cyclomatic complexity 19 for function TestFileCoordinatorCancellationAndCrashRelease
-- `internal/sharedcache/transport.go`
-  - Line 78: cyclomatic complexity 27 for function (*verifiedTransport).RoundTrip
-- `internal/storage/s3vfs/roundtrip_test.go`
-  - Line 42: cyclomatic complexity 26 for function (*memoryS3).RoundTrip
-- `internal/proxy/concurrent_cache_test.go`
-  - Line 18: cyclomatic complexity 24 for function TestRepositoryConcurrentColdDownloads
-- `internal/metalink/metalink_test.go`
-  - Line 144: cyclomatic complexity 24 for function TestVerifiedFallbackRefreshAndCanonicalIdentity
-  - Line 395: cyclomatic complexity 20 for function TestMetadataPrivacyAndArtifactRevalidation
-  - Line 478: cyclomatic complexity 19 for function TestConfigurationAndRoutingValidation
-- `internal/repository/archive.go`
-  - Line 65: cyclomatic complexity 21 for function (*Store).Import
-- `internal/mirrorhealth/controller_test.go`
-  - Line 440: cyclomatic complexity 19 for function TestRuntimeFailoverConcurrentRequestsShareSelection
-- `internal/metalink/xml.go`
-  - Line 59: cyclomatic complexity 72 for function (*Controller).parse
-- `internal/mirrorhealth/failover.go`
-  - Line 13: cyclomatic complexity 33 for function (*Controller).failover
-  - Line 151: cyclomatic complexity 16 for function (*Controller).verify
-- `internal/cli/apt_appstream_test.go`
-  - Line 33: cyclomatic complexity 29 for function TestProductionAppStreamFilesRewriteAndCache
-- `internal/proxy/corrupt_cache_test.go`
-  - Line 20: cyclomatic complexity 20 for function TestDamagedPackageIsDownloadedAgain
-- `internal/distro/apt_indexes_test.go`
-  - Line 30: cyclomatic complexity 16 for function TestContentsPdiffCoverage
-- `internal/mirrorhealth/reselection_test.go`
-  - Line 14: cyclomatic complexity 25 for function TestRuntimeFailoverReselectionClearsOnlyCompleteResponses
-- `internal/cli/repository_test.go`
-  - Line 19: cyclomatic complexity 24 for function TestRepositoryCommandPrefetchVerifyRepairExportImport
-- `internal/proxy/private_repository_test.go`
-  - Line 59: cyclomatic complexity 22 for function TestPrivateRepositoryRequestsBypassSharedCache
+- `internal/storage/s3vfs/crash_test.go`
+  - Line 59: cyclomatic complexity 24 for function TestS3SpillDoesNotSurviveRepeatedProcessKill
+- `internal/cli/client_access_test.go`
+  - Line 30: cyclomatic complexity 21 for function TestProductionDownloadClientAccess
+- `internal/proxy/transport.go`
+  - Line 61: cyclomatic complexity 20 for function (*RetryableTransport).RoundTrip
+- `internal/distro/apt_installers_test.go`
+  - Line 19: cyclomatic complexity 18 for function TestDebStyleInstallerCoverage
+- `internal/cli/mirror_health_test.go`
+  - Line 16: cyclomatic complexity 18 for function TestProductionRuntimeMirrorFailoverAndStatus
+- `internal/storage/direct_stage_quota_test.go`
+  - Line 18: cyclomatic complexity 21 for function TestDirectStageRollbackBlocksCompetingDownloadUntilReaderCloses
+- `internal/proxy/immutable_fallback_test.go`
+  - Line 33: cyclomatic complexity 38 for function TestImmutableFallbackTransport
+- `internal/proxy/rankings_test.go`
+  - Line 52: cyclomatic complexity 33 for function TestConcurrentRepositoryRankings
+- `internal/cli/mirror_refresh_failure_test.go`
+  - Line 18: cyclomatic complexity 24 for function TestMirrorRefreshAPIFailurePreservesRequests
+- `internal/proxy/interrupted_download_test.go`
+  - Line 55: cyclomatic complexity 22 for function TestInterruptedUpstreamDownloadRecovers
+- `internal/storage/request_lookup_test.go`
+  - Line 13: cyclomatic complexity 17 for function TestVerifiedVaryLookupUsesPrivateBaseAndVariant
 - `internal/cli/mode_set_test.go`
   - Line 292: cyclomatic complexity 17 for function TestReloadWithVanishedModeIDKeepsPreviousRouting
-- `internal/sharedcache/cache_edges_test.go`
-  - Line 88: cyclomatic complexity 16 for function TestMarkerValidationAndPersistenceFailure
-- `internal/proxy/download_budget_test.go`
-  - Line 239: cyclomatic complexity 16 for function TestSpoolDeletionFailureKeepsBudget
-- `internal/storage/s3vfs/http_failure_test.go`
-  - Line 29: cyclomatic complexity 18 for function TestS3ConfigurationAndHTTPFailures
-- `internal/proxy/mode_set_test.go`
-  - Line 141: cyclomatic complexity 17 for function TestModeSetServesExactlyTheEnabledDistributions
-  - Line 411: cyclomatic complexity 16 for function TestRefreshMirrorsKeepsAndReplacesTheEnabledSet
-- `internal/cli/repository.go`
-  - Line 20: cyclomatic complexity 31 for function RunRepository
-- `internal/mirrorhealth/snapshots.go`
-  - Line 23: cyclomatic complexity 24 for function (*Controller).observe
-- `internal/distro/immutable_rules_test.go`
-  - Line 22: cyclomatic complexity 20 for function TestDebStyleImmutableArtifactPolicy
-- `internal/proxy/cache_review_regression_test.go`
-  - Line 111: cyclomatic complexity 19 for function TestNotModifiedKeepsDamagedBodyDetectable
-- `internal/proxy/official_mirror_test.go`
-  - Line 469: cyclomatic complexity 17 for function TestRefreshPrefersPreviousMirrorOverOfficialMirror
-- `internal/proxy/official_marker_test.go`
-  - Line 139: cyclomatic complexity 17 for function TestOfficialAndExplicitMarkerCacheFills
+- `internal/traffic/rankings_test.go`
+  - Line 125: cyclomatic complexity 16 for function TestRankingResponseEligibility
 - `internal/config/loader_validate.go`
-  - Line 88: cyclomatic complexity 40 for function ValidateConfig
-- `internal/metalink/config.go`
-  - Line 97: cyclomatic complexity 34 for function New
-- `internal/cli/repository_methods_test.go`
-  - Line 16: cyclomatic complexity 30 for function TestProductionRepositoryRejectsWritesBeforeMirrorAuthentication
-- `internal/metalink/controller.go`
-  - Line 159: cyclomatic complexity 27 for function (*Controller).Handle
-  - Line 73: cyclomatic complexity 24 for function parseQuery
-  - Line 559: cyclomatic complexity 22 for function (*routingTransport).RoundTrip
-  - Line 387: cyclomatic complexity 21 for function (*Controller).read
-  - Line 107: cyclomatic complexity 18 for function publicRequest
+  - Line 88: cyclomatic complexity 42 for function ValidateConfig
 - `internal/proxy/refresh_failure_test.go`
   - Line 56: cyclomatic complexity 22 for function TestFailedMirrorElectionKeepsPreviousMirror
   - Line 132: cyclomatic complexity 18 for function TestFailedMirrorElectionWithoutPreviousMirrorRetainsRouting
-- `internal/storage/verified_cache_test.go`
-  - Line 14: cyclomatic complexity 17 for function TestVerifiedCacheRejectsDamagedDiskBodies
-- `internal/benchmarks/mirror_logging_test.go`
-  - Line 19: cyclomatic complexity 20 for function TestBenchmarkLogsRedactCredentialsWithoutChangingResults
+- `internal/cli/rankings_privacy_test.go`
+  - Line 30: cyclomatic complexity 22 for function TestRankingClientPrivacyAcrossRestart
+- `internal/distro/apt_sources_test.go`
+  - Line 19: cyclomatic complexity 19 for function TestDebStyleSourceCoverage
+- `internal/metalink/edge_cases_test.go`
+  - Line 29: cyclomatic complexity 18 for function TestMetadataEndpointSuccessFailureAndExpiry
+- `tests/integration/s3_storage_test.go`
+  - Line 119: cyclomatic complexity 16 for function TestS3VFSEndToEnd
+- `internal/rankings/report.go`
+  - Line 87: cyclomatic complexity 16 for function (*Store).Report
+- `internal/cli/lifecycle_coverage_test.go`
+  - Line 31: cyclomatic complexity 16 for function TestServeReloadBurstAndCancellation
+- `internal/distro/immutable_rules_test.go`
+  - Line 22: cyclomatic complexity 20 for function TestDebStyleImmutableArtifactPolicy
 - `internal/proxy/cache_policy_test.go`
   - Line 16: cyclomatic complexity 19 for function TestRepositoryCachePolicyEndToEnd
-- `internal/cli/shared_resource_test.go`
-  - Line 70: cyclomatic complexity 33 for function TestSharedColdIdentityCoalescesThroughFailoverAndResourceBudget
-  - Line 191: cyclomatic complexity 18 for function TestSharedVerificationCancellationReleasesAllResourcesAndMissLock
-- `internal/repository/edge_cases_test.go`
-  - Line 392: cyclomatic complexity 21 for function TestRepositoryClosureWithAbsentIndexVariants
-- `internal/proxy/transport.go`
-  - Line 61: cyclomatic complexity 20 for function (*RetryableTransport).RoundTrip
-- `internal/cli/mirror_health_test.go`
-  - Line 16: cyclomatic complexity 18 for function TestProductionRuntimeMirrorFailoverAndStatus
 
 ---
 
