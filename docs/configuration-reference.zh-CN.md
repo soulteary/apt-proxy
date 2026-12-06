@@ -194,6 +194,8 @@ cache:
   integrity: sha256          # 默认；可选 none，见缓存完整性说明
   verified_snapshots: false   # 仅原生磁盘，最多 8 MiB/对象，合计 32 MiB
   vary_metadata_lookup: false # 发送前仍完整校验所选变体
+  direct_stage: false         # 单实例原生磁盘缓存可直接发布符合条件的暂存文件
+  defer_unknown_sha256: false # 配合 direct_stage，在下发时校验普通未知长度文件
 
 # 所有下载与暂存副本共用；仅支持 YAML，0 选择默认值。
 resources:
@@ -275,7 +277,7 @@ distributions_config: ./config/distributions.yaml
 
 **严格解析：** 配置文件必须是单个 YAML 文档，并使用文档列出的字段名。未知字段（例如把 `download_allow_cidrs` 写成 `download_allow_cidr`）会报出行号和字段名并终止启动，而不是被忽略。空文件仍然有效，表示全部使用默认值。支持在已定义字段内部使用 YAML 锚点与合并，不支持额外的顶层锚点辅助字段。
 
-**说明：** 缓存识别上述人类可读字段（`dir`、`max_size_gb`、`ttl_hours`、`cleanup_interval_min`、`integrity`、`verified_snapshots`、`vary_metadata_lookup`）；原始字节 / Duration 字段（`max_size`、`ttl`、`cleanup_interval`）属于内部表示，不会从 YAML 读入。
+**说明：** 缓存识别上述人类可读字段（`dir`、`max_size_gb`、`ttl_hours`、`cleanup_interval_min`、`integrity`、`verified_snapshots`、`vary_metadata_lookup`、`direct_stage`、`defer_unknown_sha256`）；原始字节 / Duration 字段（`max_size`、`ttl`、`cleanup_interval`）属于内部表示，不会从 YAML 读入。
 
 缓存大小、TTL 与清理间隔这三个 YAML 字段省略或非正值时，保留普通默认值
 （10 GiB、168 小时、60 分钟）；通过 CLI 或环境变量显式设置 `0` 才会关闭对应后端控制。
