@@ -103,8 +103,9 @@ func writeStageRepresentation(w http.ResponseWriter, kind string, body []byte) {
 // One file fits this application's 1 MiB cap, two do not. The cold request,
 // warm hit and a hit after cache restart must all deliver the same entity.
 func TestDirectStageAdmissionAndRestart(t *testing.T) {
-	for _, kind := range []string{"known", "unknown", "byhash", "byhash-fixed"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, name := range []string{"known", "unknown", "byhash", "byhash-fixed", "unknown-deferred", "byhash-deferred", "byhash-fixed-deferred"} {
+		t.Run(name, func(t *testing.T) {
+			kind, deferred := strings.CutSuffix(name, "-deferred")
 			body := bytes.Repeat([]byte("0123456789abcdef"), 44<<10)
 			var calls atomic.Int32
 			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +125,7 @@ func TestDirectStageAdmissionAndRestart(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				on := true
 				cfg := stageRepositoryConfig(t, origin.URL, &on)
+				cfg.Cache.DeferUnknownSHA256 = &deferred
 				if peer != "" {
 					repo := &cfg.SharedCache.Repositories[0]
 					repo.Bases = append(repo.Bases, peer)
@@ -338,15 +340,18 @@ func TestDirectStagePreverificationFailure(t *testing.T) {
 		{"wrong-digest", "byhash", 502}, {"short-declared-body", "byhash", 502}, {"encoded", "byhash", 502},
 		{"incomplete-chunk", "unknown", 502}, {"legacy-spool-limit", "unknown", 502},
 		{"headroom-unknown", "unknown", 503}, {"headroom-byhash", "byhash", 503},
+		{"wrong-digest-deferred", "byhash", 502}, {"wrong-digest-fixed-deferred", "byhash-fixed", 502},
+		{"incomplete-chunk-deferred", "unknown", 502},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			name, deferred := strings.CutSuffix(tc.name, "-deferred")
 			var calls atomic.Int32
 			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				w.Header().Set("Cache-Control", "public, max-age=3600")
-				switch tc.name {
-				case "wrong-digest":
-					writeStageRepresentation(w, tc.kind, []byte("corrupt! bytes"))
+				switch name {
+				case "wrong-digest", "wrong-digest-fixed":
+					writeStageRepresentation(w, tc.kind, []byte("verified byte!"))
 				case "short-declared-body":
 					w.Header().Set("Content-Length", strconv.Itoa(len(data)+1))
 					_, _ = w.Write(data)
@@ -367,6 +372,7 @@ func TestDirectStagePreverificationFailure(t *testing.T) {
 			defer origin.Close()
 			on := true
 			cfg := stageRepositoryConfig(t, origin.URL, &on)
+			cfg.Cache.DeferUnknownSHA256 = &deferred
 			cfg.Resources.TotalTempMB = 3
 			if tc.status == 503 {
 				cfg.Resources.MinFreeMB = 1 << 40

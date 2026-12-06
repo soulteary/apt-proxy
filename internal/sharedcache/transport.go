@@ -100,7 +100,21 @@ func UseVerifiedBody(ctx context.Context, res *http.Response, body *httpcache.Se
 	if err != nil {
 		return errors.Join(err, body.Close())
 	}
-	if !httpcache.OfferResponseStage(ctx, res, body) {
+	return installStageReader(res, reader, body, httpcache.OfferResponseStage(ctx, res, body))
+}
+
+// UsePendingBody exposes a completed download for delivery. Only the handler
+// can promote it for publication after verifying the file and final response.
+func (s *DirectStages) UsePendingBody(ctx context.Context, res *http.Response, body *httpcache.PendingBody) error {
+	reader, err := body.OpenReaderWithBufferPool(s.BufferPool())
+	if err != nil {
+		return errors.Join(err, body.Close())
+	}
+	return installStageReader(res, reader, body, httpcache.OfferPendingResponseStage(ctx, res, body))
+}
+
+func installStageReader(res *http.Response, reader io.ReadCloser, body io.Closer, offered bool) error {
+	if !offered {
 		if err := body.Close(); err != nil {
 			return errors.Join(err, reader.Close())
 		}

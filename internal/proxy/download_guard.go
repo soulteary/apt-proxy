@@ -92,13 +92,14 @@ func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // signal observable before any partial object can be cached.
 type completeUnknownBodyTransport struct {
 	http.RoundTripper
-	tempDir   string
-	maxBytes  int64
-	timeout   time.Duration
-	budget    *spoolBudget
-	resources *resource.Manager
-	stages    *sharedcache.DirectStages
-	initOnce  sync.Once
+	tempDir     string
+	maxBytes    int64
+	timeout     time.Duration
+	budget      *spoolBudget
+	resources   *resource.Manager
+	stages      *sharedcache.DirectStages
+	deferSHA256 bool
+	initOnce    sync.Once
 }
 
 func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -202,25 +203,43 @@ func (t *completeUnknownBodyTransport) RoundTrip(r *http.Request) (*http.Respons
 }
 
 func (t *completeUnknownBodyTransport) spoolDirect(ctx context.Context, res *http.Response, stage *httpcache.DirectStage) (int64, error) {
+	if t.deferSHA256 {
+		deferred, err := stage.DeferSHA256()
+		if err == nil {
+			return spoolUnknownStage(t, ctx, res, deferred, t.stages.UsePendingBody)
+		}
+		if !errors.Is(err, httpcache.ErrDirectStageUnavailable) {
+			return 0, errors.Join(err, res.Body.Close(), stage.Close())
+		}
+	}
+	return spoolUnknownStage(t, ctx, res, stage, sharedcache.UseVerifiedBody)
+}
+
+func spoolUnknownStage[B io.Closer](t *completeUnknownBodyTransport, ctx context.Context, res *http.Response, stage interface {
+	io.WriteCloser
+	Seal() (B, error)
+}, install func(context.Context, *http.Response, B) error) (int64, error) {
 	defer func() { _ = stage.Close() }()
 	// The stage charges the global file budget. This writer also enforces
 	// the existing per-download and aggregate unknown-length spool limits.
 	writer := &budgetWriter{writer: stage, budget: t.budget, max: t.maxBytes}
 	size, err := t.stages.Copy(writer, res.Body)
-	var body *httpcache.SealedBody
+	var body B
+	var sealed bool
 	if err == nil {
 		// Closing the upstream body cancels its download context.
 		body, err = stage.Seal()
+		sealed = err == nil
 	}
 	closeErr := res.Body.Close()
 	if err != nil || closeErr != nil {
 		writer.release()
-		if body != nil {
+		if sealed {
 			closeErr = errors.Join(closeErr, body.Close())
 		}
 		return 0, fmt.Errorf("incomplete unknown-length download: %w", errors.Join(err, closeErr))
 	}
-	if err := sharedcache.UseVerifiedBody(ctx, res, body); err != nil {
+	if err := install(ctx, res, body); err != nil {
 		writer.release()
 		return 0, err
 	}

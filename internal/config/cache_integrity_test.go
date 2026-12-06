@@ -36,12 +36,13 @@ func TestCacheIntegrityYAMLAndExplicitOptOut(t *testing.T) {
 
 func TestDiskCacheOptionsMerge(t *testing.T) {
 	for _, tc := range []struct {
-		name, yaml                         string
-		wantVerified, wantVary, wantDirect bool
+		name, yaml                                       string
+		wantVerified, wantVary, wantDirect, wantDeferred bool
 	}{
-		{"absent", "cache: {}\n", true, true, true},
-		{"disabled", "cache: {verified_snapshots: false, vary_metadata_lookup: false, direct_stage: false}\n", false, false, false},
-		{"independent", "cache: {verified_snapshots: false, vary_metadata_lookup: true, direct_stage: true}\n", false, true, true},
+		{"absent", "cache: {}\n", true, true, true, true},
+		{"disabled", "cache: {verified_snapshots: false, vary_metadata_lookup: false, direct_stage: false, defer_unknown_sha256: false}\n", false, false, false, false},
+		{"independent", "cache: {verified_snapshots: false, vary_metadata_lookup: true, direct_stage: true, defer_unknown_sha256: false}\n", false, true, true, false},
+		{"deferred", "cache: {direct_stage: true, defer_unknown_sha256: true}\n", true, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "proxy.yaml")
@@ -54,8 +55,9 @@ func TestDiskCacheOptionsMerge(t *testing.T) {
 			}
 			on := true
 			for _, mask := range []*cliExplicit{nil, {}} {
-				merged := MergeConfigsWithExplicit(&Config{Cache: CacheConfig{VerifiedSnapshots: &on, VaryMetadataLookup: &on, DirectStage: &on}}, file, mask)
-				if merged.Cache.VerifiedSnapshots == nil || *merged.Cache.VerifiedSnapshots != tc.wantVerified || merged.Cache.VaryMetadataLookup == nil || *merged.Cache.VaryMetadataLookup != tc.wantVary || merged.Cache.DirectStage == nil || *merged.Cache.DirectStage != tc.wantDirect {
+				merged := MergeConfigsWithExplicit(&Config{Cache: CacheConfig{VerifiedSnapshots: &on, VaryMetadataLookup: &on, DirectStage: &on, DeferUnknownSHA256: &on}}, file, mask)
+				if merged.Cache.VerifiedSnapshots == nil || *merged.Cache.VerifiedSnapshots != tc.wantVerified || merged.Cache.VaryMetadataLookup == nil || *merged.Cache.VaryMetadataLookup != tc.wantVary ||
+					merged.Cache.DirectStage == nil || *merged.Cache.DirectStage != tc.wantDirect || merged.Cache.DeferUnknownSHA256 == nil || *merged.Cache.DeferUnknownSHA256 != tc.wantDeferred {
 					t.Fatalf("disk cache options lost in merge: %+v", merged.Cache)
 				}
 			}

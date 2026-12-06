@@ -103,3 +103,13 @@ format. S3, coordinated disk caches, multi-key Vary responses and separate
 staging volumes retain the existing copy path. The public by-hash mapping
 works with this option on a single instance. See [temporary storage
 limits](resource-limits.md) for quota behavior.
+
+`cache.defer_unknown_sha256` defaults to `false` and requires `cache.direct_stage`.
+For an ordinary unknown-length response, the proxy records a BLAKE3-256
+fingerprint while spooling the mirror body. Delivery still waits for a clean
+EOF and successful close. During delivery the cache checks the sealed file
+against the source fingerprint and compares its SHA-256 with the final
+response bytes. A mismatch prevents publication. Bytes already sent to the
+client cannot be recalled. The stored checksum remains SHA-256. Shared
+by-hash requests always verify the URL's SHA-256 before sending any object
+bytes, including when the mirror uses chunked framing.

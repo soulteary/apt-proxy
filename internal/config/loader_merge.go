@@ -406,4 +406,7 @@ func mergeCacheReadSettings(dst *CacheConfig, src CacheConfig) {
 	if src.DirectStage != nil {
 		dst.DirectStage = src.DirectStage
 	}
+	if src.DeferUnknownSHA256 != nil {
+		dst.DeferUnknownSHA256 = src.DeferUnknownSHA256
+	}
 }

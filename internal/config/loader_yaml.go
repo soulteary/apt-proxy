@@ -53,6 +53,7 @@ type YAMLConfig struct {
 		VerifiedSnapshots  *bool  `yaml:"verified_snapshots"`
 		VaryMetadataLookup *bool  `yaml:"vary_metadata_lookup"`
 		DirectStage        *bool  `yaml:"direct_stage"`
+		DeferUnknownSHA256 *bool  `yaml:"defer_unknown_sha256"`
 		Dir                string `yaml:"dir"`
 		MaxSizeGB          int64  `yaml:"max_size_gb"`
 		TTLHours           int    `yaml:"ttl_hours"`
@@ -318,6 +319,7 @@ func yamlConfigToConfig(yamlCfg *YAMLConfig) *Config {
 			VerifiedSnapshots:  yamlCfg.Cache.VerifiedSnapshots,
 			VaryMetadataLookup: yamlCfg.Cache.VaryMetadataLookup,
 			DirectStage:        yamlCfg.Cache.DirectStage,
+			DeferUnknownSHA256: yamlCfg.Cache.DeferUnknownSHA256,
 			MaxSizeGB:          yamlCfg.Cache.MaxSizeGB,
 			TTLHours:           yamlCfg.Cache.TTLHours,
 			CleanupIntervalMin: yamlCfg.Cache.CleanupIntervalMin,

@@ -227,6 +227,7 @@ type PackageStruct struct {
 // Options configures NewPackageStruct.
 type Options struct {
 	DirectStages                *sharedcache.DirectStages
+	DeferUnknownSHA256          bool
 	Traffic                     traffic.Recorder
 	Rankings                    *traffic.RankingObserver
 	DisableOfficialHTTPSMarkers bool
@@ -359,7 +360,11 @@ func NewPackageStruct(opts Options) (*PackageStruct, error) {
 		Handler: &abortSafeHandler{handler: &httputil.ReverseProxy{
 			BufferPool: opts.DirectStages.BufferPool(),
 			Rewrite:    func(*httputil.ProxyRequest) {},
-			Transport:  &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes, timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources, stages: opts.DirectStages}, log: log},
+			Transport: &immutableFallbackTransport{RoundTripper: &completeUnknownBodyTransport{
+				RoundTripper: transport, tempDir: opts.DownloadTempDir, maxBytes: opts.DownloadMaxBytes,
+				timeout: opts.DownloadTimeout, budget: &spoolBudget{limit: totalBytes}, resources: opts.Resources,
+				stages: opts.DirectStages, deferSHA256: opts.DeferUnknownSHA256,
+			}, log: log},
 			ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
 				if sharedcache.OfficialMarkerScope(req) != "" {
 					w.Header().Set("Cache-Control", "no-store")

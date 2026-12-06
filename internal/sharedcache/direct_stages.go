@@ -11,8 +11,9 @@ const (
 )
 
 // DirectStages shares a bounded pool of network read buffers between the
-// verification spool and the reverse proxy. When all buffers are in use a
-// transfer proceeds with the standard library's usual read buffer.
+// verification spool, reverse proxy and deferred file verification. An empty
+// pool uses the standard copy buffer for network transfers. The file verifier
+// reads directly into the caller's buffer if it cannot borrow a slot.
 type DirectStages struct {
 	buffers chan []byte
 }

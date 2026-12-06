@@ -344,10 +344,11 @@ func (s *Server) initialize() error {
 		stages = sharedcache.NewDirectStages()
 	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
-		DirectStages: stages,
-		Traffic:      recorder,
-		Rankings:     rankingObserver,
-		Resources:    s.resources,
+		DirectStages:       stages,
+		DeferUnknownSHA256: stages != nil && s.config.Cache.DeferUnknownSHA256 != nil && *s.config.Cache.DeferUnknownSHA256,
+		Traffic:            recorder,
+		Rankings:           rankingObserver,
+		Resources:          s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
 			return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources, stages)
 		},
