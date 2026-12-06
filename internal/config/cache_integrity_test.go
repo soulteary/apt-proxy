@@ -64,3 +64,35 @@ func TestDiskCacheOptionsMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestDeferFixedStageCloseYAML(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml          string
+		configured, enabled bool
+	}{
+		{"omitted", "cache: {}", false, false},
+		{"enabled", "cache: {defer_fixed_stage_close: true}", true, true},
+		{"disabled", "cache: {defer_fixed_stage_close: false}", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "apt-proxy.yaml")
+			if err := os.WriteFile(path, []byte(tc.yaml), 0600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := LoadConfigFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := file.Cache.DeferFixedStageClose
+			if (got != nil) != tc.configured || (got != nil && *got != tc.enabled) {
+				t.Fatalf("loaded option = %v", got)
+			}
+			on := true
+			base := &Config{Cache: CacheConfig{DeferFixedStageClose: &on}}
+			merged := MergeConfigsWithExplicit(base, file, nil)
+			if option := merged.Cache.DeferFixedStageClose; option == nil || *option != (!tc.configured || tc.enabled) {
+				t.Fatalf("merged option = %v", option)
+			}
+		})
+	}
+}

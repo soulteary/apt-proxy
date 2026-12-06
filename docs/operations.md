@@ -71,6 +71,7 @@ The server attaches the following headers to every response:
 - Standard security headers (e.g. `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security` when TLS is on).
 - `X-Cache: HIT` / `MISS` / `SKIP` on proxy responses (used by the request logger to classify traffic).
 - Budget-controlled cacheable GET responses can carry the `X-Cache-Staging` HTTP trailer: `ADMITTED` means response staging was admitted; `SKIP` means it was skipped. Read the entire body to observe the trailer. For HTTP/1.x clients identifying themselves as Debian APT-HTTP, the proxy omits this diagnostic trailer because APT can stall after the final chunk. Cache admission and publication still follow the same rules. `ADMITTED` does not promise background publication has committed. HEAD, HTTP/1.0 and other responses without trailer support skip budget-controlled publication.
+- When `cache.defer_fixed_stage_close` is enabled, an eligible fixed-length HTTP/1.1 download can report `PENDING`. The client has finished receiving the response while the file is awaiting close or publication. A late storage error prevents the cache write. Debian APT HTTP/1.x clients omit this trailer as usual.
 
 **Example: Get Cache Statistics (with authentication)**
 

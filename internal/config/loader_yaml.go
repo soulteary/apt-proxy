@@ -49,15 +49,16 @@ type YAMLConfig struct {
 	} `yaml:"server"`
 
 	Cache struct {
-		Integrity          string `yaml:"integrity"`
-		VerifiedSnapshots  *bool  `yaml:"verified_snapshots"`
-		VaryMetadataLookup *bool  `yaml:"vary_metadata_lookup"`
-		DirectStage        *bool  `yaml:"direct_stage"`
-		DeferUnknownSHA256 *bool  `yaml:"defer_unknown_sha256"`
-		Dir                string `yaml:"dir"`
-		MaxSizeGB          int64  `yaml:"max_size_gb"`
-		TTLHours           int    `yaml:"ttl_hours"`
-		CleanupIntervalMin int    `yaml:"cleanup_interval_min"`
+		Integrity            string `yaml:"integrity"`
+		VerifiedSnapshots    *bool  `yaml:"verified_snapshots"`
+		VaryMetadataLookup   *bool  `yaml:"vary_metadata_lookup"`
+		DirectStage          *bool  `yaml:"direct_stage"`
+		DeferUnknownSHA256   *bool  `yaml:"defer_unknown_sha256"`
+		DeferFixedStageClose *bool  `yaml:"defer_fixed_stage_close"`
+		Dir                  string `yaml:"dir"`
+		MaxSizeGB            int64  `yaml:"max_size_gb"`
+		TTLHours             int    `yaml:"ttl_hours"`
+		CleanupIntervalMin   int    `yaml:"cleanup_interval_min"`
 	} `yaml:"cache"`
 
 	Mirrors struct {
@@ -315,14 +316,15 @@ func yamlConfigToConfig(yamlCfg *YAMLConfig) *Config {
 			DisableElection: !mirrorElection,
 		},
 		Cache: CacheConfig{
-			Integrity:          yamlCfg.Cache.Integrity,
-			VerifiedSnapshots:  yamlCfg.Cache.VerifiedSnapshots,
-			VaryMetadataLookup: yamlCfg.Cache.VaryMetadataLookup,
-			DirectStage:        yamlCfg.Cache.DirectStage,
-			DeferUnknownSHA256: yamlCfg.Cache.DeferUnknownSHA256,
-			MaxSizeGB:          yamlCfg.Cache.MaxSizeGB,
-			TTLHours:           yamlCfg.Cache.TTLHours,
-			CleanupIntervalMin: yamlCfg.Cache.CleanupIntervalMin,
+			Integrity:            yamlCfg.Cache.Integrity,
+			VerifiedSnapshots:    yamlCfg.Cache.VerifiedSnapshots,
+			VaryMetadataLookup:   yamlCfg.Cache.VaryMetadataLookup,
+			DirectStage:          yamlCfg.Cache.DirectStage,
+			DeferUnknownSHA256:   yamlCfg.Cache.DeferUnknownSHA256,
+			DeferFixedStageClose: yamlCfg.Cache.DeferFixedStageClose,
+			MaxSizeGB:            yamlCfg.Cache.MaxSizeGB,
+			TTLHours:             yamlCfg.Cache.TTLHours,
+			CleanupIntervalMin:   yamlCfg.Cache.CleanupIntervalMin,
 		},
 		TLS: TLSConfig{
 			Enabled:  yamlCfg.TLS.Enabled,

@@ -113,3 +113,19 @@ response bytes. A mismatch prevents publication. Bytes already sent to the
 client cannot be recalled. The stored checksum remains SHA-256. Shared
 by-hash requests always verify the URL's SHA-256 before sending any object
 bytes, including when the mirror uses chunked framing.
+
+`cache.defer_fixed_stage_close` defaults to `false` and requires
+`cache.direct_stage`. For an ordinary HTTP/1.1 GET with a positive length
+declared by the mirror, the proxy finishes writing and hashing the body
+before handing the staged file to a background worker. A client can reach
+EOF while the writable file is still closing. The `X-Cache-Staging: PENDING`
+trailer identifies this handoff. Debian APT HTTP/1.x clients continue to
+receive the body without the diagnostic trailer.
+
+The worker publishes only after close succeeds and the pinned file still
+matches the eligible generation. A late error leaves the current download
+complete and prevents a new cache hit. The original disk reservation stays
+charged during the handoff, close and publication or cleanup. Up to 32
+tasks can be outstanding per handler. When all slots are occupied, the
+next response seals its file synchronously. Unknown-length downloads and
+shared by-hash verification use their existing paths.
