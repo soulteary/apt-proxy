@@ -26,12 +26,13 @@ import (
 type fixedStoreGate struct {
 	httpcache.ExtendedCache
 	httpcache.DirectStageProvider
-	store   httpcache.ContextStore
-	held    atomic.Bool
-	entered chan struct{}
-	closed  chan struct{}
-	release chan struct{}
-	resume  func()
+	store    httpcache.ContextStore
+	held     atomic.Bool
+	storeCtx context.Context // Set before closing entered.
+	entered  chan struct{}
+	closed   chan struct{}
+	release  chan struct{}
+	resume   func()
 }
 
 func holdFirstFixedStore(t *testing.T, srv *Server) *fixedStoreGate {
@@ -51,6 +52,7 @@ func holdFirstFixedStore(t *testing.T, srv *Server) *fixedStoreGate {
 
 func (g *fixedStoreGate) StoreContext(ctx context.Context, res *httpcache.Resource, keys ...string) error {
 	if g.held.CompareAndSwap(false, true) {
+		g.storeCtx = ctx
 		close(g.entered)
 		<-g.release
 	}
@@ -243,6 +245,9 @@ func TestFixedCloseShutdownRevokesPendingPublication(t *testing.T) {
 
 	if err := stop(); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("shutdown with blocked store returned %v", err)
+	}
+	if err := gate.storeCtx.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pending store context after shutdown returned: %v", err)
 	}
 	select {
 	case <-gate.closed:
