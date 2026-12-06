@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"runtime"
+
 	"github.com/soulteary/apt-proxy/internal/config"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
 )
@@ -16,4 +18,9 @@ func applyCacheIntegrity(cache *httpcache.CacheConfig, mode string) {
 
 func (s *Server) diskCacheOption(enabled *bool) bool {
 	return enabled != nil && *enabled && (s.config.Storage.Backend == "" || s.config.Storage.Backend == config.StorageBackendDisk)
+}
+
+func (s *Server) directStageEnabled(cfg *httpcache.CacheConfig) bool {
+	return s.diskCacheOption(s.config.Cache.DirectStage) && cfg.Integrity == httpcache.IntegritySHA256 &&
+		!cfg.DisableStagingSweep && (runtime.GOOS == "linux" || runtime.GOOS == "darwin")
 }

@@ -65,6 +65,10 @@ cache:
   integrity: sha256
   verified_snapshots: false
   vary_metadata_lookup: false
+  # Publish a cold GET from its verified temporary file on a single native disk cache.
+  direct_stage: false
+  # With direct_stage, verify ordinary unknown-length files during delivery.
+  defer_unknown_sha256: false
 
 # Shared payload-copy and active-download admission (YAML-only).
 # MiB units. Zero selects these bounded defaults; this is not a total RSS limit.

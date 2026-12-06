@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/soulteary/apt-proxy/internal/config"
 	"github.com/soulteary/apt-proxy/internal/distro"
 	httpcache "github.com/soulteary/httpcache-kit/v4"
+	"github.com/soulteary/logger-kit/v3"
 )
 
 func TestProductionChecksumRejectsUnknownMode(t *testing.T) {
@@ -207,6 +210,59 @@ func TestProductionVaryLookupAcrossRestart(t *testing.T) {
 				t.Fatalf("English request reached origin %d times", got)
 			}
 			issue(srv, "fr", fr, "MISS")
+		})
+	}
+}
+
+func TestDirectStageConfiguration(t *testing.T) {
+	native := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	for _, tc := range []struct {
+		name, backend                   string
+		option                          *bool
+		coordination, noIntegrity, want bool
+	}{
+		{name: "omitted"},
+		{name: "off", option: new(false)},
+		{name: "default backend", option: new(true), want: native},
+		{name: "disk", backend: config.StorageBackendDisk, option: new(true), want: native},
+		{name: "s3", backend: config.StorageBackendS3, option: new(true)},
+		{name: "coordinated", option: new(true), coordination: true},
+		{name: "unverified", option: new(true), noIntegrity: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{config: &config.Config{
+				Cache:   config.CacheConfig{DirectStage: tc.option},
+				Storage: config.StorageConfig{Backend: tc.backend},
+			}}
+			cache := &httpcache.CacheConfig{Integrity: httpcache.IntegritySHA256, DisableStagingSweep: tc.coordination}
+			if tc.noIntegrity {
+				cache.Integrity = httpcache.IntegrityDisabled
+			}
+			s.directStage = s.directStageEnabled(cache)
+			if s.directStage != tc.want {
+				t.Fatalf("direct staging enabled = %t, want %t", s.directStage, tc.want)
+			}
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				rec := httptest.NewRecorder()
+				var logs bytes.Buffer
+				s.log = logger.New(logger.Config{Level: logger.InfoLevel, Output: &logs, Format: logger.FormatJSON})
+				var flushErr error
+				s.accessLog(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusAccepted)
+					flushErr = http.NewResponseController(w).Flush()
+					if method == http.MethodGet {
+						_, _ = io.WriteString(w, "chunk")
+					}
+				})).ServeHTTP(rec, httptest.NewRequest(method, "/package.deb", nil))
+				wantFlush := tc.want && method == http.MethodGet
+				if rec.Code != http.StatusAccepted || rec.Flushed != wantFlush ||
+					(wantFlush && flushErr != nil) || (!wantFlush && !errors.Is(flushErr, http.ErrNotSupported)) {
+					t.Fatalf("%s: status %d, flushed %t, error %v", method, rec.Code, rec.Flushed, flushErr)
+				}
+				if method == http.MethodGet && (rec.Body.String() != "chunk" || !strings.Contains(logs.String(), `"size":5`)) {
+					t.Fatalf("logged body: %q, log: %s", rec.Body, logs.String())
+				}
+			}
 		})
 	}
 }

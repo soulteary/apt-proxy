@@ -9,7 +9,7 @@ require (
 	github.com/soulteary/cli-kit v1.9.4
 	github.com/soulteary/health-kit/v4 v4.0.11
 	github.com/soulteary/http-kit/v2 v2.1.3
-	github.com/soulteary/httpcache-kit/v4 v4.2.0
+	github.com/soulteary/httpcache-kit/v4 v4.4.0
 	github.com/soulteary/logger-kit/v3 v3.0.9
 	github.com/soulteary/metrics-kit/v3 v3.0.9
 	github.com/soulteary/middleware-kit/v3 v3.0.9
@@ -68,4 +68,5 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/ini.v1 v1.68.0 // indirect
+	lukechampine.com/blake3 v1.5.3 // indirect
 )

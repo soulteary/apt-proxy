@@ -97,16 +97,37 @@ func (m *Manager) Stats() Stats {
 	return s
 }
 func (m *Manager) NewLease(ctx context.Context, kind httpcache.StageKind) (httpcache.StagingLease, error) {
+	return m.newLease(ctx, kind, "")
+}
+
+// NewLeaseInDirectory keeps the charge associated with the foreground role
+// while checking the directory where the native cache created the file.
+func (m *Manager) NewLeaseInDirectory(ctx context.Context, kind httpcache.StageKind, dir string) (httpcache.StagingLease, error) {
+	if kind == httpcache.StageHandlerBuffer || kind == StageS3Inline {
+		return nil, fmt.Errorf("%w: %s is not a disk staging kind", ErrAdmission, kind)
+	}
+	if dir == "" {
+		return nil, fmt.Errorf("%w: missing staging directory", ErrAdmission)
+	}
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: staging directory: %w", ErrAdmission, err)
+	}
+	return m.newLease(ctx, kind, path)
+}
+
+func (m *Manager) newLease(ctx context.Context, kind httpcache.StageKind, dir string) (httpcache.StagingLease, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Lease{manager: m, ctx: ctx, kind: kind}, nil
+	return &Lease{manager: m, ctx: ctx, kind: kind, directory: dir}, nil
 }
 
 type Lease struct {
 	manager    *Manager
 	ctx        context.Context
 	kind       httpcache.StageKind
+	directory  string
 	held       int64
 	closed     bool
 	firstProbe uint64
@@ -300,4 +321,4 @@ func saturatingFree(blocks, size uint64) int64 {
 	return int64(blocks * size) // #nosec G115 -- multiplication bounded above before conversion.
 }
 
-var _ httpcache.StagingBudget = (*Manager)(nil)
+var _ httpcache.DirectoryStagingBudget = (*Manager)(nil)

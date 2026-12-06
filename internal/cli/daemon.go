@@ -66,6 +66,7 @@ type Server struct {
 	config              *config.Config          // Application configuration
 	cache               httpcache.ExtendedCache // HTTP cache implementation with management capabilities
 	cacheProxy          *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
+	directStage         bool                    // Effective setting after backend and integrity checks
 	traffic             *traffic.Store
 	rankings            *rankings.Store
 	s3fs                *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
@@ -252,6 +253,8 @@ func (s *Server) initialize() error {
 	if identity != nil {
 		cacheConfig.Integrity = httpcache.IntegritySHA256
 	}
+	cacheConfig.DirectStage = s.directStageEnabled(cacheConfig)
+	s.directStage = cacheConfig.DirectStage
 	cache, err := s.initCache(cacheConfig)
 	if err != nil {
 		return wrapErr(apperrors.ErrCacheInit, "failed to initialize cache", err)
@@ -338,12 +341,18 @@ func (s *Server) initialize() error {
 	if s.config.Statistics.Mode != "off" {
 		recorder = s.traffic
 	}
+	var stages *sharedcache.DirectStages
+	if cacheConfig.DirectStage {
+		stages = sharedcache.NewDirectStages()
+	}
 	ps, err := proxy.NewPackageStruct(proxy.Options{
-		Traffic:   recorder,
-		Rankings:  rankingObserver,
-		Resources: s.resources,
+		DirectStages:       stages,
+		DeferUnknownSHA256: stages != nil && s.config.Cache.DeferUnknownSHA256 != nil && *s.config.Cache.DeferUnknownSHA256,
+		Traffic:            recorder,
+		Rankings:           rankingObserver,
+		Resources:          s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
-			return identity.WrapTransportWithBudget(next, s.downloadTempDir(), s.resources)
+			return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources, stages)
 		},
 		MirrorHealth:                s.config.MirrorHealth,
 		Metalink:                    s.config.Metalink,
@@ -370,7 +379,8 @@ func (s *Server) initialize() error {
 
 	// Wrap proxy with cache (request logging is done by the access-log middleware)
 	cacheOptions := &httpcache.HandlerOptions{
-		Logger: s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
+		DirectStage: cacheConfig.DirectStage,
+		Logger:      s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
 		VaryMetadataLookup: s.diskCacheOption(s.config.Cache.VaryMetadataLookup),
 	}
 	cacheOptions.RequestKey = identity.RequestKey

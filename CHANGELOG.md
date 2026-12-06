@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## v0.21.0 - 2026-12-06
+
+- Report per-repository traffic and cache outcomes over 24 hours, 7 days or 30 days. Add optional authenticated rankings for cached packages and pseudonymous clients.
+- Add opt-in verified read buffers and Vary metadata lookup for native disk cache hits.
+- Allow bounded batches of disk headroom checks. The default is a fresh check for each disk write.
+- Allow a single-instance native disk cache to publish an eligible cold download from its temporary file. Ordinary unknown-length downloads can also verify the staged file during delivery. Shared by-hash downloads continue to verify their URL digest before delivery. Both new settings default to off.
+
+See the [upgrade notes and measured tradeoffs](docs/releases/v0.21.0.md) and the [full comparison](https://github.com/soulteary/apt-proxy/compare/v0.20.3...v0.21.0).
+
 ## v0.20.3 - 2026-12-05
 
 Update the Go dependencies used by the HTTP cache, request tracing, health endpoints and middleware. Mirror configuration and cache files use the same format as v0.20.2.
