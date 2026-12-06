@@ -73,8 +73,8 @@ github.com/soulteary/health-kit/v4 v4.0.11 h1:qnsumjEn1ops2s6XErZakcqZbsnyrZW41d
 github.com/soulteary/health-kit/v4 v4.0.11/go.mod h1:QC+1z+JLqtg43i7w1euHe/KkH6C3/Ybu1dFnwtChdvQ=
 github.com/soulteary/http-kit/v2 v2.1.3 h1:zlChMguvqc6GPJs5JOGwnw4BUV8lo4HSFzFm+Hz2WTw=
 github.com/soulteary/http-kit/v2 v2.1.3/go.mod h1:uwYCeiDfvHI8RGggibZkJsMabyAwvX6123AC1/cCNm4=
-github.com/soulteary/httpcache-kit/v4 v4.4.1-0.20261206091656-839fa4e0de7e h1:fiMVtT46wE53W7fpVPkkFM6l2YuCVCd1A3eb+JfGnEo=
-github.com/soulteary/httpcache-kit/v4 v4.4.1-0.20261206091656-839fa4e0de7e/go.mod h1:KDUFVt0h2w8TjVUjr0cfIfS9SMfQKRyjXo15h72GGEI=
+github.com/soulteary/httpcache-kit/v4 v4.4.1-0.20261206180658-b8a78b93fb7a h1:45HXqGz3k63G8gku+1s7TZGFlyAe7JO04psL0YcpM8E=
+github.com/soulteary/httpcache-kit/v4 v4.4.1-0.20261206180658-b8a78b93fb7a/go.mod h1:KDUFVt0h2w8TjVUjr0cfIfS9SMfQKRyjXo15h72GGEI=
 github.com/soulteary/logger-kit/v3 v3.0.9 h1:LNUW6aVVMyK7HUKmLN/ykuwnI5Jtlm/HwX5R6ClhbtQ=
 github.com/soulteary/logger-kit/v3 v3.0.9/go.mod h1:XJVkNL00ay5DERp4lAgFnKme3aYpTHOr6CcqaQxFV4s=
 github.com/soulteary/metrics-kit/v3 v3.0.9 h1:kdNEBFggkmKlUEHxnaLdaUw2ZsfEt0WxfARQ4ejqq50=

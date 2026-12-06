@@ -34,6 +34,9 @@ type Config struct {
 	MaxActiveDownloads             int
 	MinFreeBytes                   int64
 	DiskProbeBatchBytes            int64
+	// PrioritizeFinalDiskProbe alternates queued final body writes with other
+	// writes when every reservation requires its own disk measurement.
+	PrioritizeFinalDiskProbe bool
 	// CacheStagingDir is the actual destination for native cache-body and header files.
 	// When unset these stages use DiskDirs, like the other disk-backed stages.
 	CacheStagingDir string
@@ -51,6 +54,7 @@ type Manager struct {
 	kinds          map[httpcache.StageKind]int64
 	available      func(string) (int64, error)
 	disk           diskAdmission
+	strictProbe    *strictProbeQueue
 }
 
 type Stats struct {
@@ -84,7 +88,11 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.MinFreeBytes > 0 && len(cfg.DiskDirs) == 0 {
 		return nil, errors.New("disk headroom requires a staging directory")
 	}
-	return &Manager{cfg: cfg, kinds: make(map[httpcache.StageKind]int64), available: availableBytes, disk: diskAdmission{probe: make(chan struct{}, 1)}}, nil
+	m := &Manager{cfg: cfg, kinds: make(map[httpcache.StageKind]int64), available: availableBytes, disk: diskAdmission{probe: make(chan struct{}, 1)}}
+	if cfg.PrioritizeFinalDiskProbe && cfg.DiskProbeBatchBytes == 0 && cfg.MinFreeBytes > 0 {
+		m.strictProbe = &strictProbeQueue{}
+	}
+	return m, nil
 }
 func (m *Manager) MaxObjectBytes() int64 { return m.cfg.MaxObjectBytes }
 func (m *Manager) Stats() Stats {
@@ -124,16 +132,28 @@ func (m *Manager) newLease(ctx context.Context, kind httpcache.StageKind, dir st
 }
 
 type Lease struct {
-	manager    *Manager
-	ctx        context.Context
-	kind       httpcache.StageKind
-	directory  string
-	held       int64
-	closed     bool
-	firstProbe uint64
+	manager       *Manager
+	ctx           context.Context
+	kind          httpcache.StageKind
+	directory     string
+	held          int64
+	closed        bool
+	firstProbe    uint64
+	finalHintUsed bool
+	waitClosed    chan struct{} // allocated only when queued at the strict probe
 }
 
 func (l *Lease) Reserve(n int64) error {
+	return l.reserve(n, false)
+}
+
+// ReserveFinal admits the last write of a known-length response. Its hint can
+// affect queue order once per handler-body lease. All limits apply as usual.
+func (l *Lease) ReserveFinal(n int64) error {
+	return l.reserve(n, true)
+}
+
+func (l *Lease) reserve(n int64, final bool) error {
 	m := l.manager
 	m.mu.Lock()
 	if err := l.check(n); err != nil {
@@ -156,6 +176,20 @@ func (l *Lease) Reserve(n int64) error {
 		l.charge(n)
 		m.mu.Unlock()
 		return nil
+	}
+	if q := m.strictProbe; q != nil {
+		final = final && l.kind == httpcache.StageHandlerBody && !l.finalHintUsed
+		if final {
+			l.finalHintUsed = true
+		}
+		err := q.acquireLocked(l, final)
+		if err == nil {
+			// The sole strict probe always owns its sample, including on retry.
+			_, err = l.reserveAgainstProbeLocked(n, minSequence, true)
+			q.releaseLocked()
+		}
+		m.mu.Unlock()
+		return err
 	}
 	m.mu.Unlock()
 	return l.reserveOnDisk(n, minSequence, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
@@ -209,6 +243,9 @@ func (l *Lease) Close() {
 		return
 	}
 	l.closed = true
+	if l.waitClosed != nil {
+		close(l.waitClosed)
+	}
 	if m.cfg.DiskProbeBatchBytes > 0 && l.needsDisk() {
 		m.disk.invalidate()
 	}
@@ -322,3 +359,4 @@ func saturatingFree(blocks, size uint64) int64 {
 }
 
 var _ httpcache.DirectoryStagingBudget = (*Manager)(nil)
+var _ httpcache.FinalStagingLease = (*Lease)(nil)

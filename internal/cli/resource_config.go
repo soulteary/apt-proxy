@@ -33,6 +33,7 @@ func (s *Server) buildResourceManager() (*resource.Manager, error) {
 	if limits.DiskProbeBatchKiB != nil {
 		cfg.DiskProbeBatchBytes = *limits.DiskProbeBatchKiB * 1024
 	}
+	cfg.PrioritizeFinalDiskProbe = limits.PrioritizeFinalDiskProbe != nil && *limits.PrioritizeFinalDiskProbe
 	if s.config.Storage.Backend != config.StorageBackendS3 {
 		// Native httpcache-kit stages entries here before renaming into place.
 		cfg.CacheStagingDir = filepath.Join(s.config.CacheDir, "staging", "v1")

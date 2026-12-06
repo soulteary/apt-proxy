@@ -129,6 +129,11 @@ func (l *Lease) reserveAgainstProbe(n int64, minSequence uint64, ownsProbe bool)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return l.reserveAgainstProbeLocked(n, minSequence, ownsProbe)
+}
+
+func (l *Lease) reserveAgainstProbeLocked(n int64, minSequence uint64, ownsProbe bool) (retry bool, err error) {
+	m := l.manager
 	for {
 		if err := l.check(n); err != nil {
 			return false, err

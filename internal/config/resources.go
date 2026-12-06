@@ -10,11 +10,12 @@ import (
 // ResourceConfig applies to every repository download and temporary cache
 // copy. Zero selects bounded defaults; configured through YAML resources.
 type ResourceConfig struct {
-	MaxObjectMB        int64  `yaml:"max_object_mb"`
-	TotalTempMB        int64  `yaml:"total_temp_mb"`
-	MaxActiveDownloads int    `yaml:"max_active_downloads"`
-	MinFreeMB          int64  `yaml:"min_free_mb"`
-	DiskProbeBatchKiB  *int64 `yaml:"disk_probe_batch_kib"`
+	MaxObjectMB              int64  `yaml:"max_object_mb"`
+	TotalTempMB              int64  `yaml:"total_temp_mb"`
+	MaxActiveDownloads       int    `yaml:"max_active_downloads"`
+	MinFreeMB                int64  `yaml:"min_free_mb"`
+	DiskProbeBatchKiB        *int64 `yaml:"disk_probe_batch_kib"`
+	PrioritizeFinalDiskProbe *bool  `yaml:"prioritize_final_disk_probe"`
 }
 
 func ValidateResourceConfig(c ResourceConfig) error {
@@ -44,6 +45,10 @@ func mergeResourceConfig(dst *ResourceConfig, src ResourceConfig) {
 	if src.DiskProbeBatchKiB != nil {
 		value := *src.DiskProbeBatchKiB
 		dst.DiskProbeBatchKiB = &value
+	}
+	if src.PrioritizeFinalDiskProbe != nil {
+		value := *src.PrioritizeFinalDiskProbe
+		dst.PrioritizeFinalDiskProbe = &value
 	}
 	if src.MinFreeMB != 0 {
 		dst.MinFreeMB = src.MinFreeMB

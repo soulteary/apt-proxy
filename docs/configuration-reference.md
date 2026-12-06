@@ -206,6 +206,7 @@ resources:
   max_active_downloads: 32
   min_free_mb: 128
   disk_probe_batch_kib: 0    # 0 checks every disk write; 1–4096 KiB batches probes for up to 100 ms
+  prioritize_final_disk_probe: false # Alternate final and ordinary staging writes on the strict disk probe
 
 # YAML-only download bounds; zero selects these defaults, not unlimited values.
 download:
