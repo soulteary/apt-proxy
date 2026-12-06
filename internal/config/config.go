@@ -174,10 +174,11 @@ type CacheConfig struct {
 	// Integrity is sha256 (default) or none, configured via YAML.
 	Integrity string `yaml:"-"`
 	// Nil inherits the base YAML setting. These options default to off.
-	VerifiedSnapshots  *bool `yaml:"-"`
-	VaryMetadataLookup *bool `yaml:"-"`
-	DirectStage        *bool `yaml:"-"`
-	DeferUnknownSHA256 *bool `yaml:"-"`
+	VerifiedSnapshots    *bool `yaml:"-"`
+	VaryMetadataLookup   *bool `yaml:"-"`
+	DirectStage          *bool `yaml:"-"`
+	DeferUnknownSHA256   *bool `yaml:"-"`
+	DeferFixedStageClose *bool `yaml:"-"`
 	// MaxSize is the maximum cache size in bytes (default: 10GB).
 	// Internal representation; not read from YAML.
 	MaxSize int64 `yaml:"-"`
