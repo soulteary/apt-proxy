@@ -2,69 +2,99 @@ package resource
 
 import "container/list"
 
-// Manager.mu protects the queues and transfers ownership before waking the
-// next waiter, so new arrivals cannot take a probe ahead of queued writers.
+// Manager.mu protects both FIFOs. busy covers the direct owner's probe and
+// any continuation that serves the queue after that probe.
 type strictProbeQueue struct {
 	busy, lastFinal bool
 	ordinary, final list.List
 }
 
-type probeWaiter struct {
-	lease   *Lease
-	ready   chan struct{}
-	granted bool
+type probeRequest struct {
+	lease    *Lease
+	bytes    int64
+	sequence uint64
+	element  *list.Element
+	result   chan error
 }
 
-// acquireLocked returns with Manager.mu held. The uncontended path uses no
-// waiter or channel. Each successful acquisition requires one releaseLocked.
-func (q *strictProbeQueue) acquireLocked(l *Lease, final bool) error {
+// reserveLocked consumes Manager.mu. With no contention, the caller runs its
+// own probe without allocating a request, channel or goroutine.
+func (q *strictProbeQueue) reserveLocked(l *Lease, n int64, minSequence uint64, final bool) error {
+	m := l.manager
 	if !q.busy {
 		q.busy = true
 		q.lastFinal = final
-		return nil
+		_, err := l.reserveAgainstProbeLocked(n, minSequence, true)
+		if q.ordinary.Len() == 0 && q.final.Len() == 0 {
+			q.busy = false
+		} else {
+			// Keep ownership across handoff. Only the initial caller can start
+			// this continuation, and only when there is already queued work.
+			go q.drain(m)
+		}
+		m.mu.Unlock()
+		return err
 	}
+
 	queue := &q.ordinary
 	if final {
 		queue = &q.final
 	}
-	w := &probeWaiter{lease: l, ready: make(chan struct{})}
-	entry := queue.PushBack(w)
+	w := &probeRequest{lease: l, bytes: n, sequence: minSequence, result: make(chan error, 1)}
+	w.element = queue.PushBack(w)
 	if l.waitClosed == nil {
 		l.waitClosed = make(chan struct{})
 	}
 	closed := l.waitClosed
-	l.manager.mu.Unlock()
+	m.mu.Unlock()
+	return w.wait(queue, closed)
+}
+
+func (w *probeRequest) wait(queue *list.List, closed <-chan struct{}) error {
+	l := w.lease
 	select {
-	case <-w.ready:
+	case err := <-w.result:
+		return err
 	case <-l.ctx.Done():
 	case <-closed:
 	}
-	l.manager.mu.Lock()
-	if w.granted {
-		// Cancellation can race handoff. The owner rechecks the lease before
-		// sampling or charging, and releases the slot even on refusal.
-		return nil
+
+	m := l.manager
+	m.mu.Lock()
+	if w.element != nil {
+		queue.Remove(w.element)
+		w.element = nil
+		err := l.check(0) // Caller was cancelled or the lease was closed.
+		m.mu.Unlock()
+		return err
 	}
-	queue.Remove(entry)
-	return l.check(0)
+	m.mu.Unlock()
+	// The drainer already owns this request. If its final quota check
+	// committed, returning that outcome prevents leaking a successful charge.
+	return <-w.result
 }
 
-func (q *strictProbeQueue) releaseLocked() {
+func (q *strictProbeQueue) drain(m *Manager) {
+	m.mu.Lock()
 	for q.ordinary.Len() != 0 || q.final.Len() != 0 {
 		final := q.final.Len() != 0 && (q.ordinary.Len() == 0 || !q.lastFinal)
 		queue := &q.ordinary
 		if final {
 			queue = &q.final
 		}
-		w := queue.Remove(queue.Front()).(*probeWaiter)
-		// A cancelled or closed waiter wakes independently and uses no turn.
-		if w.lease.closed || w.lease.ctx.Err() != nil {
+		w := queue.Remove(queue.Front()).(*probeRequest)
+		w.element = nil
+		if err := w.lease.check(0); err != nil {
+			// Cancellation prior to selection consumes no turn.
+			w.result <- err
 			continue
 		}
 		q.lastFinal = final
-		w.granted = true
-		close(w.ready)
-		return
+		// The existing routine drops Manager.mu for the actual filesystem
+		// query and rechecks the lease, quota and disk headroom before charging.
+		_, err := w.lease.reserveAgainstProbeLocked(w.bytes, w.sequence, true)
+		w.result <- err
 	}
 	q.busy = false
+	m.mu.Unlock()
 }

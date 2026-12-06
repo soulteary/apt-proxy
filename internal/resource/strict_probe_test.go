@@ -24,7 +24,7 @@ func finalProbeManager(t *testing.T, enabled bool, minimum, batch int64) *Manage
 	return m
 }
 
-func finalProbeLease(t *testing.T, m *Manager, ctx context.Context, kind httpcache.StageKind, dir string) *Lease {
+func finalProbeLease(ctx context.Context, t *testing.T, m *Manager, kind httpcache.StageKind, dir string) *Lease {
 	t.Helper()
 	l, err := m.NewLeaseInDirectory(ctx, kind, filepath.Join(m.cfg.DiskDirs[0], dir))
 	if err != nil {
@@ -49,7 +49,7 @@ func TestStrictProbeAlternatesFIFOAndHonorsOneHintPerBody(t *testing.T) {
 			return 1 << 20, nil
 		}
 		ctx := t.Context()
-		lease := func(name string) *Lease { return finalProbeLease(t, m, ctx, httpcache.StageHandlerBody, name) }
+		lease := func(name string) *Lease { return finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, name) }
 		owner := lease("owner")
 		errs := make(chan error, 8)
 		go func() { errs <- owner.Reserve(1) }()
@@ -61,7 +61,7 @@ func TestStrictProbeAlternatesFIFOAndHonorsOneHintPerBody(t *testing.T) {
 		first := lease("final1")
 		queue(lease("ordinary1").Reserve)
 		queue(first.ReserveFinal)
-		queue(finalProbeLease(t, m, ctx, httpcache.StageCacheHeader, "header").ReserveFinal)
+		queue(finalProbeLease(ctx, t, m, httpcache.StageCacheHeader, "header").ReserveFinal)
 		queue(lease("final2").ReserveFinal)
 		queue(first.ReserveFinal) // Repeated hint joins the ordinary FIFO.
 		queue(lease("final3").ReserveFinal)
@@ -84,39 +84,84 @@ func TestStrictProbeCanceledAfterHandoffPassesPermitOnce(t *testing.T) {
 		m := finalProbeManager(t, true, 1, 0)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		tail := finalProbeLease(t, m, ctx, httpcache.StageHandlerBody, "canceled")
-		next := finalProbeLease(t, m, t.Context(), StageUnknownSpool, "next")
+		owner := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "owner")
+		tail := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "tail")
+		next := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "next")
+		ownerStarted, ownerResume := make(chan struct{}), make(chan struct{})
+		tailStarted, tailResume := make(chan struct{}), make(chan struct{})
 		var calls []string
 		m.available = func(dir string) (int64, error) {
-			calls = append(calls, filepath.Base(dir))
+			name := filepath.Base(dir)
+			calls = append(calls, name)
+			switch name {
+			case "owner":
+				close(ownerStarted)
+				<-ownerResume
+			case "tail":
+				close(tailStarted)
+				<-tailResume
+			}
 			return 1024, nil
 		}
-		// Hold the first slot, then cancel the selected successor before it
-		// can re-enter admission under the manager lock.
-		m.mu.Lock()
-		err := m.strictProbe.acquireLocked(next, false)
-		m.mu.Unlock()
-		if err != nil {
-			t.Fatal(err)
-		}
-		firstErr, nextErr := make(chan error, 1), make(chan error, 1)
-		go func() { firstErr <- tail.ReserveFinal(100) }()
+		ownerErr, tailErr, nextErr := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { ownerErr <- owner.Reserve(1) }()
+		<-ownerStarted
+		go func() { tailErr <- tail.ReserveFinal(100) }()
 		go func() { nextErr <- next.Reserve(1) }()
 		synctest.Wait()
-		m.mu.Lock()
-		m.strictProbe.releaseLocked()
+		close(ownerResume)
+		<-tailStarted
+		if err := <-ownerErr; err != nil {
+			t.Fatal(err)
+		}
 		cancel()
-		m.mu.Unlock()
-		if err := <-firstErr; !errors.Is(err, context.Canceled) {
+		synctest.Wait()
+		select {
+		case err := <-tailErr:
+			t.Fatalf("in-flight reserve returned before statfs: %v", err)
+		default:
+		}
+		if m.Stats().TemporaryBytes != 1 || !slices.Equal(calls, []string{"owner", "tail"}) {
+			t.Fatalf("slot released during probe: %v %+v", calls, m.Stats())
+		}
+		close(tailResume)
+		if err := <-tailErr; !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
 		if err := <-nextErr; err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(calls, []string{"next"}) || m.Stats().TemporaryBytes != 1 || m.strictProbe.busy {
+		if !slices.Equal(calls, []string{"owner", "tail", "next"}) || m.Stats().TemporaryBytes != 2 || m.strictProbe.busy {
 			t.Fatalf("probes %v, stats %+v, busy %t", calls, m.Stats(), m.strictProbe.busy)
 		}
 	})
+}
+
+func TestStrictProbeCompletedGrantSurvivesCancellationBeforeCallerReceives(t *testing.T) {
+	m := finalProbeManager(t, true, 1, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	l := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "tail")
+	m.available = func(string) (int64, error) { return 1024, nil }
+	w := &probeRequest{lease: l, bytes: 17, result: make(chan error, 1)}
+	// Enqueue a real reservation but delay its caller until the worker exits.
+	m.mu.Lock()
+	m.strictProbe.busy = true
+	w.element = m.strictProbe.final.PushBack(w)
+	m.mu.Unlock()
+	m.strictProbe.drain(m)
+	cancel()
+	if err := w.wait(&m.strictProbe.final, nil); err != nil || m.Stats().TemporaryBytes != 17 {
+		t.Fatalf("committed reservation: err %v, stats %+v", err, m.Stats())
+	}
+	l.Release(7)
+	if m.Stats().TemporaryBytes != 10 {
+		t.Fatal(m.Stats())
+	}
+	l.Close()
+	if m.Stats().TemporaryBytes != 0 || m.strictProbe.busy {
+		t.Fatalf("cleanup: stats %+v, busy %v", m.Stats(), m.strictProbe.busy)
+	}
 }
 
 func TestStrictProbeCancellationAndLeaseCloseWhileQueuedOrSampling(t *testing.T) {
@@ -125,9 +170,9 @@ func TestStrictProbeCancellationAndLeaseCloseWhileQueuedOrSampling(t *testing.T)
 			m := finalProbeManager(t, true, 1, 0)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			owner := finalProbeLease(t, m, ctx, httpcache.StageHandlerBody, "owner")
-			queued := finalProbeLease(t, m, ctx, httpcache.StageHandlerBody, "waiting")
-			next := finalProbeLease(t, m, t.Context(), StageUnknownSpool, "next")
+			owner := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "owner")
+			queued := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "waiting")
+			next := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "next")
 			start, resume := make(chan struct{}), make(chan struct{})
 			var calls []string
 			m.available = func(dir string) (int64, error) {
@@ -145,7 +190,7 @@ func TestStrictProbeCancellationAndLeaseCloseWhileQueuedOrSampling(t *testing.T)
 			go func() { queuedErr <- queued.ReserveFinal(100) }()
 			go func() { nextErr <- next.Reserve(1) }()
 			synctest.Wait()
-			wantErr := error(context.Canceled)
+			wantErr := context.Canceled
 			if closeLease {
 				owner.Close()
 				queued.Close()
@@ -179,8 +224,8 @@ func TestStrictProbeCompetingReservationsAndRefund(t *testing.T) {
 	for _, finalFirst := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
 			m := finalProbeManager(t, true, 1024, 0)
-			body := finalProbeLease(t, m, t.Context(), httpcache.StageHandlerBody, "body")
-			header := finalProbeLease(t, m, t.Context(), httpcache.StageCacheHeader, "header")
+			body := finalProbeLease(t.Context(), t, m, httpcache.StageHandlerBody, "body")
+			header := finalProbeLease(t.Context(), t, m, httpcache.StageCacheHeader, "header")
 			first, second := header, body
 			reserveFirst, reserveSecond := header.Reserve, body.ReserveFinal
 			if finalFirst {
@@ -243,7 +288,7 @@ func TestFinalProbeHintOutsideStrictScheduler(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := finalProbeManager(t, tt.enabled, tt.minimum, tt.batch)
-			l := finalProbeLease(t, m, t.Context(), httpcache.StageHandlerBody, "body")
+			l := finalProbeLease(t.Context(), t, m, httpcache.StageHandlerBody, "body")
 			calls := 0
 			m.available = func(string) (int64, error) { calls++; return 1 << 20, nil }
 			for _, n := range []int64{0, 2, 1} {
@@ -261,7 +306,7 @@ func TestFinalProbeHintOutsideStrictScheduler(t *testing.T) {
 func TestStrictProbeRechecksTotalBudgetAfterDiskQuery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := finalProbeManager(t, true, 1, 0)
-		body := finalProbeLease(t, m, t.Context(), httpcache.StageHandlerBody, "body")
+		body := finalProbeLease(t.Context(), t, m, httpcache.StageHandlerBody, "body")
 		memory := newProbeLease(t, m, httpcache.StageHandlerBuffer)
 		start, resume := make(chan struct{}), make(chan struct{})
 		calls := 0

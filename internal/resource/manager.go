@@ -182,14 +182,7 @@ func (l *Lease) reserve(n int64, final bool) error {
 		if final {
 			l.finalHintUsed = true
 		}
-		err := q.acquireLocked(l, final)
-		if err == nil {
-			// The sole strict probe always owns its sample, including on retry.
-			_, err = l.reserveAgainstProbeLocked(n, minSequence, true)
-			q.releaseLocked()
-		}
-		m.mu.Unlock()
-		return err
+		return q.reserveLocked(l, n, minSequence, final)
 	}
 	m.mu.Unlock()
 	return l.reserveOnDisk(n, minSequence, firstWrite && m.cfg.DiskProbeBatchBytes > 0 && l.kind == httpcache.StageHandlerBody)
