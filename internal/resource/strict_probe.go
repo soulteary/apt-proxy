@@ -2,11 +2,16 @@ package resource
 
 import "container/list"
 
-// Manager.mu protects both FIFOs. busy covers the direct owner's probe and
-// any continuation that serves the queue after that probe.
+// Manager.mu protects both FIFOs. busy stays set across a slot transfer even
+// while the next owner is waiting for CPU.
 type strictProbeQueue struct {
 	busy, lastFinal bool
 	ordinary, final list.List
+}
+
+type probeResult struct {
+	checkInCaller bool
+	err           error
 }
 
 type probeRequest struct {
@@ -14,87 +19,132 @@ type probeRequest struct {
 	bytes    int64
 	sequence uint64
 	element  *list.Element
-	result   chan error
+	result   chan probeResult
 }
 
-// reserveLocked consumes Manager.mu. With no contention, the caller runs its
-// own probe without allocating a request, channel or goroutine.
+// reserveLocked consumes Manager.mu. An uncontended reservation performs the
+// disk check on the caller with no request, channel or goroutine allocation.
 func (q *strictProbeQueue) reserveLocked(l *Lease, n int64, minSequence uint64, final bool) error {
-	m := l.manager
 	if !q.busy {
 		q.busy = true
 		q.lastFinal = final
-		_, err := l.reserveAgainstProbeLocked(n, minSequence, true)
-		if q.ordinary.Len() == 0 && q.final.Len() == 0 {
-			q.busy = false
-		} else {
-			// Keep ownership across handoff. Only the initial caller can start
-			// this continuation, and only when there is already queued work.
-			go q.drain(m)
-		}
-		m.mu.Unlock()
-		return err
+		return q.checkInCallerLocked(l, n, minSequence)
 	}
-
 	queue := &q.ordinary
 	if final {
 		queue = &q.final
 	}
-	w := &probeRequest{lease: l, bytes: n, sequence: minSequence, result: make(chan error, 1)}
+	w := &probeRequest{lease: l, bytes: n, sequence: minSequence, result: make(chan probeResult, 1)}
 	w.element = queue.PushBack(w)
 	if l.waitClosed == nil {
 		l.waitClosed = make(chan struct{})
 	}
 	closed := l.waitClosed
-	m.mu.Unlock()
+	l.manager.mu.Unlock()
 	return w.wait(queue, closed)
 }
 
 func (w *probeRequest) wait(queue *list.List, closed <-chan struct{}) error {
 	l := w.lease
+	var result probeResult
 	select {
-	case err := <-w.result:
-		return err
+	case result = <-w.result:
 	case <-l.ctx.Done():
+		return w.cancel(queue)
 	case <-closed:
+		return w.cancel(queue)
 	}
+	return w.finish(result)
+}
 
-	m := l.manager
+func (w *probeRequest) cancel(queue *list.List) error {
+	m := w.lease.manager
 	m.mu.Lock()
 	if w.element != nil {
 		queue.Remove(w.element)
 		w.element = nil
-		err := l.check(0) // Caller was cancelled or the lease was closed.
+		err := w.lease.check(0)
 		m.mu.Unlock()
 		return err
 	}
 	m.mu.Unlock()
-	// The drainer already owns this request. If its final quota check
-	// committed, returning that outcome prevents leaking a successful charge.
-	return <-w.result
+	// Already selected. An assigned caller must return its slot; a worker's
+	// completed reservation must deliver its authoritative quota result.
+	return w.finish(<-w.result)
+}
+
+func (w *probeRequest) finish(r probeResult) error {
+	if !r.checkInCaller {
+		return r.err
+	}
+	l := w.lease
+	l.manager.mu.Lock()
+	return l.manager.strictProbe.checkInCallerLocked(l, w.bytes, w.sequence)
+}
+
+// liveFront removes cancelled entries before they can consume a scheduling
+// turn or cause a worker to start. The mutex protects element and both FIFOs.
+func liveFront(queue *list.List) *probeRequest {
+	for e := queue.Front(); e != nil; e = queue.Front() {
+		w := e.Value.(*probeRequest)
+		if err := w.lease.check(0); err != nil {
+			queue.Remove(e)
+			w.element = nil
+			w.result <- probeResult{err: err}
+			continue
+		}
+		return w
+	}
+	return nil
+}
+
+func (q *strictProbeQueue) checkInCallerLocked(l *Lease, n int64, minSequence uint64) error {
+	m := l.manager
+	_, err := l.reserveAgainstProbeLocked(n, minSequence, true)
+	if liveFront(&q.final) == nil {
+		q.passOrdinaryLocked()
+	} else {
+		// Keep slot ownership through startup. The worker rechecks the final
+		// queue before doing any work in case its waiter has since cancelled.
+		go q.drain(m)
+	}
+	m.mu.Unlock()
+	return err
+}
+
+// Without a final waiter, return the probe to the oldest ordinary caller. No
+// bytes are promised until that caller finishes its own disk and quota checks.
+func (q *strictProbeQueue) passOrdinaryLocked() {
+	w := liveFront(&q.ordinary)
+	if w == nil {
+		q.busy = false
+		return
+	}
+	q.ordinary.Remove(w.element)
+	w.element = nil
+	q.lastFinal = false
+	w.result <- probeResult{checkInCaller: true}
 }
 
 func (q *strictProbeQueue) drain(m *Manager) {
 	m.mu.Lock()
-	for q.ordinary.Len() != 0 || q.final.Len() != 0 {
-		final := q.final.Len() != 0 && (q.ordinary.Len() == 0 || !q.lastFinal)
-		queue := &q.ordinary
-		if final {
-			queue = &q.final
+	for {
+		w := liveFront(&q.final)
+		if w == nil {
+			q.passOrdinaryLocked()
+			m.mu.Unlock()
+			return
 		}
-		w := queue.Remove(queue.Front()).(*probeRequest)
+		queue := &q.final
+		if q.lastFinal {
+			if ordinary := liveFront(&q.ordinary); ordinary != nil {
+				w, queue = ordinary, &q.ordinary
+			}
+		}
+		queue.Remove(w.element)
 		w.element = nil
-		if err := w.lease.check(0); err != nil {
-			// Cancellation prior to selection consumes no turn.
-			w.result <- err
-			continue
-		}
-		q.lastFinal = final
-		// The existing routine drops Manager.mu for the actual filesystem
-		// query and rechecks the lease, quota and disk headroom before charging.
+		q.lastFinal = queue == &q.final
 		_, err := w.lease.reserveAgainstProbeLocked(w.bytes, w.sequence, true)
-		w.result <- err
+		w.result <- probeResult{err: err}
 	}
-	q.busy = false
-	m.mu.Unlock()
 }

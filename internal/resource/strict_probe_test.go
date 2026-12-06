@@ -143,7 +143,7 @@ func TestStrictProbeCompletedGrantSurvivesCancellationBeforeCallerReceives(t *te
 	defer cancel()
 	l := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "tail")
 	m.available = func(string) (int64, error) { return 1024, nil }
-	w := &probeRequest{lease: l, bytes: 17, result: make(chan error, 1)}
+	w := &probeRequest{lease: l, bytes: 17, result: make(chan probeResult, 1)}
 	// Enqueue a real reservation but delay its caller until the worker exits.
 	m.mu.Lock()
 	m.strictProbe.busy = true
@@ -333,4 +333,142 @@ func TestStrictProbeRechecksTotalBudgetAfterDiskQuery(t *testing.T) {
 			t.Fatalf("probe stuck after refusal: %v, calls %d", err, calls)
 		}
 	})
+}
+
+func queuedProbeForTest(q *strictProbeQueue, l *Lease, final bool) *probeRequest {
+	lane := &q.ordinary
+	if final {
+		lane = &q.final
+	}
+	w := &probeRequest{lease: l, bytes: 1, result: make(chan probeResult, 1)}
+	w.element = lane.PushBack(w)
+	return w
+}
+
+func TestStrictProbeOrdinaryHandoffMakesNoGrantUntilCallerRuns(t *testing.T) {
+	m := finalProbeManager(t, true, 1, 0)
+	var calls []string
+	m.available = func(dir string) (int64, error) {
+		calls = append(calls, filepath.Base(dir))
+		return 1024, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	owner := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "owner")
+	next := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "next")
+	tail := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "cancelled")
+	q := m.strictProbe
+	m.mu.Lock()
+	q.busy = true
+	w := queuedProbeForTest(q, next, false)
+	dropped := queuedProbeForTest(q, tail, true)
+	cancel()
+	err := q.checkInCallerLocked(owner, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-dropped.result; !errors.Is(got.err, context.Canceled) {
+		t.Fatal(got)
+	}
+	if !slices.Equal(calls, []string{"owner"}) || !q.busy || m.Stats().TemporaryBytes != 1 {
+		t.Fatalf("ordinary slot checked ahead of receiver: %v, %+v", calls, m.Stats())
+	}
+	grant := <-w.result
+	if !grant.checkInCaller || grant.err != nil {
+		t.Fatal(grant)
+	}
+	if err := w.finish(grant); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(calls, []string{"owner", "next"}) || q.busy || m.Stats().TemporaryBytes != 2 {
+		t.Fatalf("ordinary handoff did not drain: %v, %+v", calls, m.Stats())
+	}
+}
+
+func TestStrictProbeWorkerServesOrdinaryTurnOnlyWithLiveFinal(t *testing.T) {
+	m := finalProbeManager(t, true, 1, 0)
+	var calls []string
+	m.available = func(dir string) (int64, error) {
+		calls = append(calls, filepath.Base(dir))
+		return 1024, nil
+	}
+	ctx := t.Context()
+	first := finalProbeLease(ctx, t, m, StageUnknownSpool, "ordinary1")
+	last := finalProbeLease(ctx, t, m, StageUnknownSpool, "ordinary2")
+	tail := finalProbeLease(ctx, t, m, httpcache.StageHandlerBody, "final")
+	q := m.strictProbe
+	m.mu.Lock()
+	q.busy, q.lastFinal = true, true
+	n1 := queuedProbeForTest(q, first, false)
+	n2 := queuedProbeForTest(q, last, false)
+	f := queuedProbeForTest(q, tail, true)
+	m.mu.Unlock()
+	// The worker must service the ordinary FIFO head to honor alternation.
+	// After the final grant the remaining ordinary writer must take its turn.
+	q.drain(m)
+	for _, w := range []*probeRequest{n1, f} {
+		if r := <-w.result; r.checkInCaller || r.err != nil {
+			t.Fatal(r)
+		}
+	}
+	if !slices.Equal(calls, []string{"ordinary1", "final"}) || m.Stats().TemporaryBytes != 2 || !q.busy {
+		t.Fatalf("worker crossed final queue boundary: %v %+v", calls, m.Stats())
+	}
+	r := <-n2.result
+	if !r.checkInCaller || r.err != nil {
+		t.Fatal(r)
+	}
+	if err := n2.finish(r); err != nil || q.busy || m.Stats().TemporaryBytes != 3 {
+		t.Fatalf("ordinary handoff: %v, %+v", err, m.Stats())
+	}
+}
+
+func TestStrictProbeOrdinaryHandoffRechecksCancellationCloseAndQuota(t *testing.T) {
+	for _, cause := range []string{"cancel", "close", "quota"} {
+		t.Run(cause, func(t *testing.T) {
+			m := finalProbeManager(t, true, 1, 0)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			first := finalProbeLease(ctx, t, m, StageUnknownSpool, "first")
+			next := finalProbeLease(t.Context(), t, m, StageUnknownSpool, "next")
+			memory := newProbeLease(t, m, httpcache.StageHandlerBuffer)
+			var calls []string
+			m.available = func(dir string) (int64, error) {
+				calls = append(calls, filepath.Base(dir))
+				return 1024, nil
+			}
+			q := m.strictProbe
+			m.mu.Lock()
+			q.busy = true
+			w := queuedProbeForTest(q, first, false)
+			w2 := queuedProbeForTest(q, next, false)
+			q.passOrdinaryLocked()
+			m.mu.Unlock()
+			wantErr := ErrAdmission
+			switch cause {
+			case "cancel":
+				cancel()
+				wantErr = context.Canceled
+			case "close":
+				first.Close()
+			case "quota":
+				if err := memory.Reserve(m.cfg.TotalTempBytes); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.wait(&q.ordinary, first.waitClosed); !errors.Is(err, wantErr) {
+				t.Fatalf("expected %v, got %v", wantErr, err)
+			}
+			memory.Close()
+			if len(calls) != 0 || m.Stats().TemporaryBytes != 0 || !q.busy {
+				t.Fatalf("failed handoff performed I/O or charged: %v %+v", calls, m.Stats())
+			}
+			if err := w2.wait(&q.ordinary, nil); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(calls, []string{"next"}) || q.busy || m.Stats().TemporaryBytes != 1 {
+				t.Fatalf("next waiter not served: %v %+v", calls, m.Stats())
+			}
+		})
+	}
 }
