@@ -16,7 +16,7 @@
 
 APT Proxy is a lightweight, high-performance caching proxy for package managers. It accelerates package downloads by caching frequently used packages locally, dramatically reducing download times for subsequent installations. Whether you're managing multiple servers, building Docker images, or working in bandwidth-constrained environments, APT Proxy helps you save time and bandwidth.
 
-[v0.21.0](https://github.com/soulteary/apt-proxy/releases/tag/v0.21.0) adds repository traffic history, optional rankings and opt-in native disk cache improvements. The release notes cover configuration, measured cold-download tradeoffs and rollback. [Upgrade notes](docs/releases/v0.21.0.md)
+[v0.22.0](https://github.com/soulteary/apt-proxy/releases/tag/v0.22.0) adds opt-in improvements for fixed-length cold downloads. [Upgrade and rollback guide](docs/releases/v0.22.0.md)
 
 ### Key Features
 
@@ -77,7 +77,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.21.0
+  soulteary/apt-proxy:v0.22.0
 ```
 
 The named volume is mounted at the image's actual cache path,
