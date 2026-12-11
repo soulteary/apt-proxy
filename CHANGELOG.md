@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## v0.22.0 - 2026-12-11
+
+- Add opt-in background staging-file close for eligible fixed-length HTTP/1.1 downloads. The response can finish before the file closes. Temporary quota remains reserved through cleanup, and the cache entry is published only after a successful close.
+- Add opt-in priority for the final staging write when strict disk headroom checks are enabled. Both settings default to false. Benchmark results vary by workload. Validate performance on the target host before enabling either option.
+- Update httpcache-kit to v4.4.2, Go to 1.27.5, and x/net to v0.64.0 for security fixes.
+
+See the [configuration reference](docs/configuration-reference.md) and the [full comparison](https://github.com/soulteary/apt-proxy/compare/v0.21.0...v0.22.0).
+
 ## v0.21.0 - 2026-12-06
 
 - Report per-repository traffic and cache outcomes over 24 hours, 7 days or 30 days. Add optional authenticated rankings for cached packages and pseudonymous clients.
