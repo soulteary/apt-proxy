@@ -1,6 +1,6 @@
 module github.com/soulteary/apt-proxy
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/felixge/httpsnoop v1.1.0
@@ -9,7 +9,7 @@ require (
 	github.com/soulteary/cli-kit v1.9.4
 	github.com/soulteary/health-kit/v4 v4.0.11
 	github.com/soulteary/http-kit/v2 v2.1.3
-	github.com/soulteary/httpcache-kit/v4 v4.4.0
+	github.com/soulteary/httpcache-kit/v4 v4.4.1
 	github.com/soulteary/logger-kit/v3 v3.0.9
 	github.com/soulteary/metrics-kit/v3 v3.0.9
 	github.com/soulteary/middleware-kit/v3 v3.0.9
@@ -60,8 +60,8 @@ require (
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect

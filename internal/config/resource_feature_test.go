@@ -9,25 +9,13 @@ import (
 )
 
 func TestDiskProbeBatchConfiguration(t *testing.T) {
-	load := func(yaml string) *Config {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "resources.yaml")
-		if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := LoadConfigFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cfg
-	}
-	omitted := load("resources: {}\n")
+	omitted := loadResourceYAML(t, "resources: {}\n")
 	if omitted.Resources.DiskProbeBatchKiB != nil {
 		t.Fatal("omitted batch was set")
 	}
-	active := load("resources:\n  disk_probe_batch_kib: 1024\n")
+	active := loadResourceYAML(t, "resources:\n  disk_probe_batch_kib: 1024\n")
 	for _, n := range []int64{0, 1, 4096} {
-		override := load(fmt.Sprintf("resources:\n  disk_probe_batch_kib: %d\n", n))
+		override := loadResourceYAML(t, fmt.Sprintf("resources:\n  disk_probe_batch_kib: %d\n", n))
 		merged := MergeConfigsWithExplicit(active, override, &cliExplicit{})
 		if merged.Resources.DiskProbeBatchKiB == nil || *merged.Resources.DiskProbeBatchKiB != n {
 			t.Fatalf("batch override %d lost", n)
@@ -40,6 +28,39 @@ func TestDiskProbeBatchConfiguration(t *testing.T) {
 	for _, n := range []int64{-1, 4097, math.MaxInt64} {
 		if err := ValidateResourceConfig(ResourceConfig{DiskProbeBatchKiB: &n}); err == nil {
 			t.Fatalf("accepted %d KiB", n)
+		}
+	}
+}
+
+func loadResourceYAML(t *testing.T, yaml string) *Config {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "resources.yaml")
+	if err := os.WriteFile(path, []byte(yaml), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func TestFinalDiskProbePriorityConfiguration(t *testing.T) {
+	omitted := loadResourceYAML(t, "resources: {}\n")
+	enabled := loadResourceYAML(t, "resources:\n  prioritize_final_disk_probe: true\n")
+	disabled := loadResourceYAML(t, "resources:\n  prioritize_final_disk_probe: false\n")
+	if omitted.Resources.PrioritizeFinalDiskProbe != nil {
+		t.Fatal("omitting the option set a final disk probe priority")
+	}
+	for _, ex := range []*cliExplicit{nil, {}} {
+		for _, tc := range []struct {
+			override *Config
+			want     bool
+		}{{omitted, true}, {disabled, false}} {
+			got := MergeConfigsWithExplicit(enabled, tc.override, ex).Resources.PrioritizeFinalDiskProbe
+			if got == nil || *got != tc.want {
+				t.Fatalf("merged final disk probe priority = %v, want %t", got, tc.want)
+			}
 		}
 	}
 }

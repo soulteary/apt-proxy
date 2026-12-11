@@ -197,6 +197,7 @@ cache:
   vary_metadata_lookup: false # verify the selected variant before delivery
   direct_stage: false         # publish an eligible single-instance disk download from its temporary file
   defer_unknown_sha256: false # with direct_stage, verify ordinary unknown-length files during delivery
+  defer_fixed_stage_close: false # with direct_stage, let fixed-length HTTP/1.1 downloads finish before file close
 
 # YAML-only shared download/copy budget; zero selects the defaults.
 resources:
@@ -205,6 +206,7 @@ resources:
   max_active_downloads: 32
   min_free_mb: 128
   disk_probe_batch_kib: 0    # 0 checks every disk write; 1–4096 KiB batches probes for up to 100 ms
+  prioritize_final_disk_probe: false # Alternate final and ordinary staging writes on the strict disk probe
 
 # YAML-only download bounds; zero selects these defaults, not unlimited values.
 download:
@@ -279,7 +281,7 @@ distributions_config: ./config/distributions.yaml
 
 **Strict parsing:** the file must be a single YAML document that uses the documented field names. Unknown fields, such as `download_allow_cidr` instead of `download_allow_cidrs`, are rejected with a line number and field name rather than ignored. An empty file is valid and selects the defaults. Anchors and merges within recognized fields are supported; extra top-level anchor-helper keys are not.
 
-**Note:** the cache section uses the human-friendly fields shown above (`dir`, `max_size_gb`, `ttl_hours`, `cleanup_interval_min`, `integrity`, `verified_snapshots`, `vary_metadata_lookup`, `direct_stage`, `defer_unknown_sha256`); the raw byte/duration fields (`max_size`, `ttl`, `cleanup_interval`) are internal representations and are **not** read from YAML.
+**Note:** the cache section uses the human-friendly fields shown above (`dir`, `max_size_gb`, `ttl_hours`, `cleanup_interval_min`, `integrity`, `verified_snapshots`, `vary_metadata_lookup`, `direct_stage`, `defer_unknown_sha256`, `defer_fixed_stage_close`); the raw byte/duration fields (`max_size`, `ttl`, `cleanup_interval`) are internal representations and are **not** read from YAML.
 
 For the three cache size/TTL/cleanup fields, omitted or nonpositive YAML values
 retain the normal defaults (10 GiB, 168 hours and 60 minutes). Explicit CLI or

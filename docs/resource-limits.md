@@ -13,6 +13,7 @@ resources:
   max_active_downloads: 32
   min_free_mb: 128
   disk_probe_batch_kib: 0
+  prioritize_final_disk_probe: false
 ```
 
 All units are MiB. Omitted or zero values select these bounded defaults.
@@ -47,6 +48,15 @@ a filesystem measurement. A value of 1024 allows the process to grant up to
 to zero to check every write. The byte cap and active-download limit still
 apply to each operation. External writers can consume space between checks.
 Each daemon on a shared volume has its own allowance and outstanding writes.
+
+With strict disk checks (`disk_probe_batch_kib: 0`), enabling
+`resources.prioritize_final_disk_probe` lets the last staging write of an
+eligible fixed-length HTTP/1.1 download take a turn in the disk-check queue.
+This applies to multi-write responses using `cache.direct_stage` and
+`cache.defer_fixed_stage_close`. When both ordinary and final writes are
+waiting, they alternate on a single probe slot, in arrival order within each
+queue. Each grant still checks its destination and charges the existing lease
+before writing. The option is off by default and has no effect on batched probes.
 
 A new disk lease checks its destination on its first write. Native cache entry
 staging uses `staging/v1` under the cache root, which may be a separate mount.

@@ -69,6 +69,8 @@ cache:
   direct_stage: false
   # With direct_stage, verify ordinary unknown-length files during delivery.
   defer_unknown_sha256: false
+  # With direct_stage, allow fixed-length HTTP/1.1 downloads to finish before file close.
+  defer_fixed_stage_close: false
 
 # Shared payload-copy and active-download admission (YAML-only).
 # MiB units. Zero selects these bounded defaults; this is not a total RSS limit.
@@ -79,6 +81,7 @@ resources:
   max_active_downloads: 32
   min_free_mb: 128
   disk_probe_batch_kib: 0    # 0 checks every disk write; optional 1–4096 KiB probe batch
+  prioritize_final_disk_probe: false  # Alternate final and ordinary staging writes during strict checks
 
 # Upstream fetch time and unknown-length response spooling (YAML-only).
 # Units are MiB and seconds. Zero selects the defaults, rather than disabling

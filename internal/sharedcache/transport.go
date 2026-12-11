@@ -18,11 +18,12 @@ import (
 const StageByHash httpcache.StageKind = "shared-byhash"
 
 type verifiedTransport struct {
-	next    http.RoundTripper
-	policy  *Policy
-	tempDir string
-	budget  httpcache.StagingBudget
-	stages  *DirectStages
+	next            http.RoundTripper
+	policy          *Policy
+	tempDir         string
+	budget          httpcache.StagingBudget
+	stages          *DirectStages
+	deferFixedClose bool
 }
 
 func (p *Policy) WrapTransport(next http.RoundTripper, tempDir string) http.RoundTripper {
@@ -32,16 +33,16 @@ func (p *Policy) WrapTransport(next http.RoundTripper, tempDir string) http.Roun
 // WrapTransportWithBudget charges the verified by-hash temporary copy until
 // its response body closes, including time spent waiting for cache publication.
 func (p *Policy) WrapTransportWithBudget(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget) http.RoundTripper {
-	return p.WrapTransportWithDirectStage(next, tempDir, budget, nil)
+	return p.WrapTransportWithDirectStage(next, tempDir, budget, nil, false)
 }
 
 // WrapTransportWithDirectStage enables reuse of verified files when the
 // handler and transport share this budget and spool directory.
-func (p *Policy) WrapTransportWithDirectStage(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget, stages *DirectStages) http.RoundTripper {
-	if p == nil {
+func (p *Policy) WrapTransportWithDirectStage(next http.RoundTripper, tempDir string, budget httpcache.StagingBudget, stages *DirectStages, deferFixedClose bool) http.RoundTripper {
+	if p == nil && !deferFixedClose {
 		return next
 	}
-	return &verifiedTransport{next: next, policy: p, tempDir: tempDir, budget: budget, stages: stages}
+	return &verifiedTransport{next: next, policy: p, tempDir: tempDir, budget: budget, stages: stages, deferFixedClose: deferFixedClose}
 }
 
 type verifiedBody struct {
@@ -126,7 +127,13 @@ func installStageReader(res *http.Response, reader io.ReadCloser, body io.Closer
 func (t *verifiedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	_, _, digest, shared := t.policy.content(req)
 	if !shared {
-		return t.next.RoundTrip(req)
+		res, err := t.next.RoundTrip(req)
+		// Observe the original representation before the unknown-length
+		// spool can supply a length. Shared by-hash never takes this arm.
+		if t.deferFixedClose && err == nil && res != nil && res.ContentLength > 0 {
+			httpcache.OfferFixedLengthResponse(req.Context(), res)
+		}
+		return res, err
 	}
 	out := req.Clone(req.Context())
 	if req.Method == http.MethodGet {

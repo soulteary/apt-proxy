@@ -60,30 +60,31 @@ import (
 // manages caching, and coordinates all server components.
 type Server struct {
 	// mirrorRefreshMu serializes registry/state updates with routing publication.
-	mirrorRefreshMu     sync.Mutex
-	resources           *resource.Manager
-	downloadClients     *access.Clients
-	config              *config.Config          // Application configuration
-	cache               httpcache.ExtendedCache // HTTP cache implementation with management capabilities
-	cacheProxy          *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
-	directStage         bool                    // Effective setting after backend and integrity checks
-	traffic             *traffic.Store
-	rankings            *rankings.Store
-	s3fs                *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
-	state               *state.AppState          // Per-server runtime state (proxy mode, mirror URLs)
-	registry            *distro.Registry         // Per-server distribution registry
-	proxy               *proxy.PackageStruct     // Main proxy router (Handler is cache-wrapped)
-	handler             http.Handler             // Every route: operational endpoints, management API, repository proxy
-	httpServer          *http.Server             // Serves handler; listeners are attached in serve
-	stopRequests        context.CancelFunc       // Cancels the context every request inherits
-	log                 *logger.Logger           // Structured logger
-	healthAggregator    *health.Aggregator       // Health check aggregator
-	metricsRegistry     *metrics.Registry        // Prometheus metrics registry
-	versionInfo         *version.Info            // Version information
-	cacheHandler        *api.CacheHandler        // Cache API handler
-	mirrorsHandler      *api.MirrorsHandler      // Mirrors API handler
-	authMiddleware      *api.AuthMiddleware      // API authentication middleware
-	rateLimitMiddleware *api.RateLimitMiddleware // API rate limit (per IP)
+	mirrorRefreshMu      sync.Mutex
+	resources            *resource.Manager
+	downloadClients      *access.Clients
+	config               *config.Config          // Application configuration
+	cache                httpcache.ExtendedCache // HTTP cache implementation with management capabilities
+	cacheProxy           *httpcache.Handler      // Shared HTTP cache wrapper; drained before backend close
+	directStage          bool                    // Effective setting after backend and integrity checks
+	deferFixedStageClose bool
+	traffic              *traffic.Store
+	rankings             *rankings.Store
+	s3fs                 *s3vfs.S3VFS             // Active S3 backend (only set when storage backend == "s3")
+	state                *state.AppState          // Per-server runtime state (proxy mode, mirror URLs)
+	registry             *distro.Registry         // Per-server distribution registry
+	proxy                *proxy.PackageStruct     // Main proxy router (Handler is cache-wrapped)
+	handler              http.Handler             // Every route: operational endpoints, management API, repository proxy
+	httpServer           *http.Server             // Serves handler; listeners are attached in serve
+	stopRequests         context.CancelFunc       // Cancels the context every request inherits
+	log                  *logger.Logger           // Structured logger
+	healthAggregator     *health.Aggregator       // Health check aggregator
+	metricsRegistry      *metrics.Registry        // Prometheus metrics registry
+	versionInfo          *version.Info            // Version information
+	cacheHandler         *api.CacheHandler        // Cache API handler
+	mirrorsHandler       *api.MirrorsHandler      // Mirrors API handler
+	authMiddleware       *api.AuthMiddleware      // API authentication middleware
+	rateLimitMiddleware  *api.RateLimitMiddleware // API rate limit (per IP)
 }
 
 // NewServer creates and initializes a new Server instance with the provided
@@ -255,6 +256,7 @@ func (s *Server) initialize() error {
 	}
 	cacheConfig.DirectStage = s.directStageEnabled(cacheConfig)
 	s.directStage = cacheConfig.DirectStage
+	s.deferFixedStageClose = s.directStage && s.config.Cache.DeferFixedStageClose != nil && *s.config.Cache.DeferFixedStageClose
 	cache, err := s.initCache(cacheConfig)
 	if err != nil {
 		return wrapErr(apperrors.ErrCacheInit, "failed to initialize cache", err)
@@ -352,7 +354,7 @@ func (s *Server) initialize() error {
 		Rankings:           rankingObserver,
 		Resources:          s.resources,
 		TransportWrapper: func(next http.RoundTripper) http.RoundTripper {
-			return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources, stages)
+			return identity.WrapTransportWithDirectStage(next, s.downloadTempDir(), s.resources, stages, s.deferFixedStageClose)
 		},
 		MirrorHealth:                s.config.MirrorHealth,
 		Metalink:                    s.config.Metalink,
@@ -379,8 +381,9 @@ func (s *Server) initialize() error {
 
 	// Wrap proxy with cache (request logging is done by the access-log middleware)
 	cacheOptions := &httpcache.HandlerOptions{
-		DirectStage: cacheConfig.DirectStage,
-		Logger:      s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
+		DirectStage:          cacheConfig.DirectStage,
+		DeferFixedStageClose: s.deferFixedStageClose,
+		Logger:               s.log, StagingBudget: s.resources, TempDir: s.downloadTempDir(),
 		VaryMetadataLookup: s.diskCacheOption(s.config.Cache.VaryMetadataLookup),
 	}
 	cacheOptions.RequestKey = identity.RequestKey
@@ -766,8 +769,10 @@ func (s *Server) shutdown() error {
 	cancelShutdown()
 
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	var closeAfterDrain bool
 	if s.cacheProxy != nil {
 		if err := s.cacheProxy.Shutdown(drainCtx); err != nil {
+			closeAfterDrain = s.deferFixedStageClose
 			s.log.Warn().Err(err).Msg("failed to drain cache writes")
 			errs = append(errs, wrapErr(apperrors.ErrCacheWrite, "failed to drain cache writes", err))
 		}
@@ -787,7 +792,17 @@ func (s *Server) shutdown() error {
 
 	// Close cache only after background writes have drained, then stop cleanup
 	// goroutines and release file locks.
-	if s.cache != nil {
+	if closeAfterDrain {
+		// A timed-out writable file close can still hold the staging inode
+		// and quota. The handler has revoked pending publication. Retain
+		// the directory lock until cleanup finishes, even if shutdown returns.
+		go func() {
+			_ = s.cacheProxy.Shutdown(context.Background())
+			if err := s.cache.Close(); err != nil {
+				s.log.Error().Err(err).Msg("could not close drained cache")
+			}
+		}()
+	} else if s.cache != nil {
 		if err := s.cache.Close(); err != nil {
 			s.log.Warn().Err(err).Msg("failed to close cache")
 			errs = append(errs, wrapErr(apperrors.ErrCacheInit, "failed to close cache", err))
