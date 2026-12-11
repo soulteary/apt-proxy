@@ -16,7 +16,7 @@
 
 APT Proxy 是一个轻量级、高性能的包管理器缓存代理。它通过在本地缓存常用软件包来加速下载，大幅减少后续安装的下载时间。无论你是管理多台服务器、构建 Docker 镜像，还是在带宽受限的环境中工作，APT Proxy 都能帮你节省时间和带宽。
 
-[v0.21.0](https://github.com/soulteary/apt-proxy/releases/tag/v0.21.0) 新增仓库流量历史、可选排名和默认关闭的原生磁盘缓存优化。配置变化、冷下载性能实测和回滚步骤见[升级说明](docs/releases/v0.21.0.zh-CN.md)。
+[v0.22.0](https://github.com/soulteary/apt-proxy/releases/tag/v0.22.0) 新增默认关闭的定长冷下载优化。[升级与回退指南](docs/releases/v0.22.0.zh-CN.md)
 
 ### 核心特性
 
@@ -76,7 +76,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.21.0
+  soulteary/apt-proxy:v0.22.0
 ```
 
 命名卷挂载到镜像实际使用的 `/var/cache/apt-proxy`，容器删除或重建后仍保留缓存。
