@@ -291,7 +291,7 @@ For `403`/`404`, routing changes or cache misses, start with
 
 ## Development
 
-Use Go **1.27.4**, matching `go.mod` and CI. Real-client tests additionally need
+Use Go **1.27.5**, matching `go.mod` and CI. Real-client tests additionally need
 Python 3 and Docker; selected offline xz indexes need the system `xz` executable.
 
 ```bash
