@@ -1,15 +1,15 @@
 {
   "schema_version": "1.0",
   "tests": {
-    "total": 950,
-    "passed": 947,
+    "total": 966,
+    "passed": 963,
     "failed": 0,
     "skipped": 3
   },
   "coverage": {
-    "covered_statements": 8102,
-    "total_statements": 8485,
-    "percentage": 95.49,
+    "covered_statements": 8209,
+    "total_statements": 8592,
+    "percentage": 95.54,
     "threshold": 95
   },
   "packages": [
@@ -44,16 +44,16 @@
     {
       "name": "internal/cli",
       "status": "pass",
-      "tests": 132,
+      "tests": 136,
       "failed": 0,
-      "coverage": 93.16
+      "coverage": 93.4
     },
     {
       "name": "internal/config",
       "status": "pass",
-      "tests": 86,
+      "tests": 88,
       "failed": 0,
-      "coverage": 98.35
+      "coverage": 98.37
     },
     {
       "name": "internal/distro",
@@ -128,16 +128,16 @@
     {
       "name": "internal/resource",
       "status": "pass",
-      "tests": 35,
+      "tests": 45,
       "failed": 0,
-      "coverage": 97.01
+      "coverage": 97.76
     },
     {
       "name": "internal/sharedcache",
       "status": "pass",
       "tests": 37,
       "failed": 0,
-      "coverage": 93.84
+      "coverage": 93.67
     },
     {
       "name": "internal/state",
@@ -151,7 +151,7 @@
       "status": "pass",
       "tests": 18,
       "failed": 0,
-      "coverage": 97.96
+      "coverage": 97.98
     },
     {
       "name": "internal/storage/s3vfs",
