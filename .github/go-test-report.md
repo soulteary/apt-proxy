@@ -8,7 +8,7 @@
 | Passed | 963 |
 | Failed | 0 |
 | Skipped | 3 |
-| Coverage | 95.54% |
+| Coverage | 95.55% |
 | Threshold | 95.00% |
 
 ### Packages
@@ -28,7 +28,7 @@
 | internal/mirrorhealth | pass | 29 | 0 | 96.72% |
 | internal/mirrors | pass | 24 | 0 | 97.89% |
 | internal/passthrough | pass | 6 | 0 | 100.00% |
-| internal/proxy | pass | 239 | 0 | 95.00% |
+| internal/proxy | pass | 239 | 0 | 95.07% |
 | internal/rankings | pass | 41 | 0 | 89.20% |
 | internal/repository | pass | 30 | 0 | 95.49% |
 | internal/resource | pass | 45 | 0 | 97.76% |
