@@ -77,7 +77,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.22.0
+  soulteary/apt-proxy:v0.22.1
 ```
 
 The named volume is mounted at the image's actual cache path,

@@ -542,10 +542,10 @@ func GetTheFastestMirrorAsync(distType int, mirrors []string, testURL string, ca
 // A distribution without an official address uses it while its async
 // benchmark is in progress and after that benchmark failed.
 func GetDefaultMirror(mirrors []string) string {
-	if len(mirrors) == 0 {
-		return ""
+	if len(mirrors) > 0 {
+		return mirrors[0]
 	}
-	return mirrors[0]
+	return ""
 }
 
 // ClearBenchmarkCache clears the default engine's cached benchmark results.

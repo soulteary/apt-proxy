@@ -76,7 +76,7 @@ docker run -d \
   --name apt-proxy \
   -p 3142:3142 \
   -v apt-proxy-cache:/var/cache/apt-proxy \
-  soulteary/apt-proxy:v0.22.0
+  soulteary/apt-proxy:v0.22.1
 ```
 
 命名卷挂载到镜像实际使用的 `/var/cache/apt-proxy`，容器删除或重建后仍保留缓存。

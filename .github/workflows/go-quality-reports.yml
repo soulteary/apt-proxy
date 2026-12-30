@@ -168,25 +168,25 @@ jobs:
           test ! -L .github
           rm -f -- .github/go-test-report.md .github/go-test-report.json .github/coverage.svg .github/goreportcard.svg .github/goreportcard-report.md
           rm -rf -- .github/test-results
-      - name: Test, race and coverage (GTR v1.1.3)
+      - name: Test, race and coverage (GTR v1.1.4)
         id: go_test_report
-        uses: soulteary/go-test-report-action@2760569379a1c95a195c602872ba00cd61495d89 # v1.1.3
+        uses: soulteary/go-test-report-action@a4b5a3903e0110916902813d86eb3c8ac6ba03d3 # v1.1.4
         with:
           directory: "."
           packages: "./..."
           race: "true"
           coverage_threshold: "95"
           test_args: "-short -count=1"
-          version: "v1.1.3"
+          version: "v1.1.4"
           cover_mode: "atomic"
           commit: "false"
-      - name: Go quality report (v1.1.7)
+      - name: Go quality report (v1.1.8)
         if: "!cancelled() && steps.report_cleanup.outcome == 'success'"
         id: go_report_card
-        uses: soulteary/goreportcard-action@9744d0297ca0116cd4ef83e4ff6f3ba42a65a24d # v1.1.7
+        uses: soulteary/goreportcard-action@18997c189c7e1da895bed1277d829bff666d44b8 # v1.1.8
         with:
           directory: "."
-          version: "v1.1.7"
+          version: "v1.1.8"
           threshold: "0"
           report: "true"
           commit: "false"

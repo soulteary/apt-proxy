@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## v0.22.1 - 2026-12-30
+
+- Update ten shared Go kits, including httpcache-kit v4.4.5, http-kit v2.1.5 and tracing-kit v2.0.10.
+- Refresh the Go dependency graph and the Go 1.27.5 builder image.
+- Update GoReleaser, golangci-lint, CodeQL and the Go report tools.
+
+[Full changes](https://github.com/soulteary/apt-proxy/compare/v0.22.0...v0.22.1)
+
 ## v0.22.0 - 2026-12-11
 
 - Add opt-in background staging-file close for eligible fixed-length HTTP/1.1 downloads. The response can finish before the file closes. Temporary quota remains reserved through cleanup, and the cache entry is published only after a successful close.
