@@ -12,3 +12,4 @@ client-compatibility-evidence/
 client-compatibility-summary/
 downloaded-client-evidence/
 __pycache__/
+/dist/
